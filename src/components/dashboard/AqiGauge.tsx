@@ -20,6 +20,7 @@ export function AqiGauge({ value, scaleLabel }: AqiGaugeProps) {
 
   return (
     <div
+      role="img"
       className="relative mx-auto w-full max-w-[248px] select-none"
       aria-label={
         hasValue ? `AQI ${clamped} (${meta.category})` : 'AQI unavailable'
@@ -27,7 +28,6 @@ export function AqiGauge({ value, scaleLabel }: AqiGaugeProps) {
     >
       <svg
         viewBox="0 0 260 144"
-        role="img"
         aria-hidden="true"
         className="block w-full overflow-visible"
       >

@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server';
+import { enforceRateLimit } from '@/lib/api-helpers';
 import { locationSearchQuerySchema } from '@/lib/validation/api.schemas';
 import { searchLocations } from '@/services/locations/location.service';
 
 export async function GET(request: Request) {
+  const limited = enforceRateLimit(request, 'loc-search');
+  if (limited) return limited;
   const { searchParams } = new URL(request.url);
   const parsed = locationSearchQuerySchema.safeParse({
     q: searchParams.get('q') ?? '',

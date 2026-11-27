@@ -222,6 +222,16 @@ export function AirAwareDashboard({
         id="main-content"
         className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6"
       >
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h1 className="font-[Manrope,sans-serif] text-[22px] font-extrabold tracking-tight text-[#142823] sm:text-[26px]">
+            Air Quality in {selectedGeo.name}
+          </h1>
+          <span className="text-[12px] font-medium text-[#556961]">
+            {isLive
+              ? 'Real-time environmental intelligence & guidance'
+              : 'Explicit Demo Mode · Illustrative scenario'}
+          </span>
+        </div>
         {isLive && currentQuery.isError && (
           <div
             role="alert"

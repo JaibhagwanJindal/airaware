@@ -1,20 +1,11 @@
 import { NextResponse } from 'next/server';
-import { checkRateLimit, getClientRateLimitKey } from '@/lib/rate-limit';
+import { enforceRateLimit } from '@/lib/api-helpers';
 import { historyQuerySchema } from '@/lib/validation/api.schemas';
 import { getHistoricalAirQuality } from '@/services/air-quality/air-quality.service';
 
 export async function GET(request: Request) {
-  const rate = checkRateLimit(
-    getClientRateLimitKey(request, 'aq-history'),
-    60,
-    60_000,
-  );
-  if (!rate.allowed) {
-    return NextResponse.json(
-      { error: 'Rate limit exceeded. Please try again shortly.' },
-      { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } },
-    );
-  }
+  const limited = enforceRateLimit(request, 'aq-history');
+  if (limited) return limited;
   const { searchParams } = new URL(request.url);
   const parsed = historyQuerySchema.safeParse({
     lat: searchParams.get('lat'),
