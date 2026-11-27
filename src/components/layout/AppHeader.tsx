@@ -46,13 +46,17 @@ export function AppHeader({
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
   const [geoPending, setGeoPending] = useState(false);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
 
   const searchQuery = useLocationSearchQuery(submittedSearch);
 
   useEffect(() => {
     if (!locationOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLocationOpen(false);
+      if (e.key === 'Escape') {
+        setLocationOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     const handlePointerDown = (e: MouseEvent) => {
       if (
@@ -130,6 +134,7 @@ export function AppHeader({
           {/* Location Selector */}
           <div className="relative" ref={popoverRef}>
             <button
+              ref={triggerRef}
               type="button"
               onClick={() => setLocationOpen((o) => !o)}
               aria-expanded={locationOpen}

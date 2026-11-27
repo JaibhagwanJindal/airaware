@@ -1,30 +1,17 @@
 import { NextResponse } from 'next/server';
-import { checkRateLimit, getClientRateLimitKey } from '@/lib/rate-limit';
+import { enforceRateLimit } from '@/lib/api-helpers';
 import { aiInsightsRequestSchema } from '@/lib/validation/api.schemas';
 import {
   AiServiceConfigError,
   AiServiceResponseError,
   generateGroundedInsights,
 } from '@/services/ai/gemini.service';
-import { persistAiInsightToSupabase } from '@/services/db/readings.repository';
 
 const MAX_BODY_BYTES = 24_000;
 
 export async function POST(request: Request) {
-  const rate = checkRateLimit(
-    getClientRateLimitKey(request, 'ai-insights'),
-    12,
-    60_000,
-  );
-  if (!rate.allowed) {
-    return NextResponse.json(
-      { error: 'Rate limit exceeded for AI insights. Please wait a moment.' },
-      {
-        status: 429,
-        headers: { 'Retry-After': String(rate.retryAfterSeconds) },
-      },
-    );
-  }
+  const limited = enforceRateLimit(request, 'ai-insights', 12, 60_000);
+  if (limited) return limited;
 
   const rawText = await request.text();
   if (rawText.length > MAX_BODY_BYTES) {
@@ -58,16 +45,6 @@ export async function POST(request: Request) {
       undefined,
       parsed.data.preferences,
     );
-
-    await persistAiInsightToSupabase({
-      latitude: parsed.data.reading.latitude,
-      longitude: parsed.data.reading.longitude,
-      locationName: parsed.data.reading.locationName,
-      readingReference: parsed.data.reading.measuredAt,
-      insightType: 'overview',
-      responseData: insights,
-      model,
-    }).catch(() => false);
 
     return NextResponse.json({ insights, model }, { status: 200 });
   } catch (error) {

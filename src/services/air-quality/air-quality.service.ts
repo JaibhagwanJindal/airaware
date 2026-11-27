@@ -1,8 +1,4 @@
 import { getServerEnv } from '@/lib/env';
-import {
-  getStoredHistoricalSeries,
-  persistReadingToSupabase,
-} from '@/services/db/readings.repository';
 import { airQualityCache } from './air-quality.cache';
 import type {
   AirQualityProvider,
@@ -75,13 +71,11 @@ export async function getCurrentAirQuality(params: {
       params.locationName,
     );
     airQualityCache.set(cacheKey, reading, CURRENT_TTL_MS);
-
-    const persisted = await persistReadingToSupabase(reading).catch(() => false);
     return {
       reading,
       cached: false,
       stale: false,
-      persisted,
+      persisted: false,
     };
   } catch (error) {
     if (cachedEntry) {
@@ -179,16 +173,6 @@ export async function getHistoricalAirQuality(params: {
     airQualityCache.set(cacheKey, result, SERIES_TTL_MS);
     return result;
   } catch (error) {
-    // Fallback to persisted Supabase historical readings if configured and available
-    const dbFallback = await getStoredHistoricalSeries(
-      params.latitude,
-      params.longitude,
-      params.days,
-    ).catch(() => null);
-    if (dbFallback && dbFallback.hourly.length > 0) {
-      return dbFallback;
-    }
-
     if (cachedEntry) {
       return {
         ...cachedEntry.value,

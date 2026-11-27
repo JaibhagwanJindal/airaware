@@ -1,20 +1,37 @@
 import { z } from 'zod';
-import {
-  ALLOWED_ACTIVITIES,
-  SENSITIVITY_LEVELS,
-} from '@/lib/validation/phase3.schemas';
+
+const ALLOWED_ACTIVITIES = [
+  'morning_run',
+  'walking',
+  'commute',
+  'children_outdoor',
+  'elderly_care',
+  'indoor_ventilation',
+] as const;
+
+const SENSITIVITY_LEVELS = ['standard', 'sensitive', 'high_sensitivity'] as const;
+
+/**
+ * Rejects null, undefined, or empty strings before numeric coercion so missing
+ * query parameters never silently coerce to 0.
+ */
+const requiredCoordinate = (min: number, max: number, label: string) =>
+  z.preprocess(
+    (val) => {
+      if (val === null || val === undefined) return undefined;
+      if (typeof val === 'string' && val.trim() === '') return undefined;
+      return val;
+    },
+    z.coerce
+      .number({ message: `${label} is required and must be a number` })
+      .finite()
+      .min(min, `${label} must be between ${min} and ${max}`)
+      .max(max, `${label} must be between ${min} and ${max}`),
+  );
 
 export const coordinatesQuerySchema = z.object({
-  lat: z.coerce
-    .number()
-    .finite()
-    .min(-90, 'Latitude must be between -90 and 90')
-    .max(90, 'Latitude must be between -90 and 90'),
-  lon: z.coerce
-    .number()
-    .finite()
-    .min(-180, 'Longitude must be between -180 and 180')
-    .max(180, 'Longitude must be between -180 and 180'),
+  lat: requiredCoordinate(-90, 90, 'Latitude'),
+  lon: requiredCoordinate(-180, 180, 'Longitude'),
   name: z.string().trim().max(120).optional(),
   refresh: z
     .enum(['true', 'false'])
