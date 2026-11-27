@@ -3,9 +3,12 @@
 import { useState } from 'react';
 import {
   Bell,
+  Bookmark,
   Check,
   ChevronDown,
   LocateFixed,
+  LogIn,
+  LogOut,
   MapPin,
   Menu,
   RefreshCw,
@@ -15,6 +18,10 @@ import {
 import { useLocationSearchQuery } from '@/hooks/useAirAwareData';
 import type { SelectedGeoLocation } from '@/hooks/useAirAwareData';
 import { cn } from '@/lib/utils';
+import type {
+  NotificationRecord,
+  SavedLocationRecord,
+} from '@/services/user/user-data.service';
 import type { NavSectionId } from '@/types/air-quality';
 import { SIDEBAR_NAV_ITEMS } from './Sidebar';
 
@@ -31,31 +38,42 @@ interface TopNavProps {
   activeNav: NavSectionId;
   selectedLocation: SelectedGeoLocation;
   onSelectLocation: (loc: SelectedGeoLocation) => void;
+  savedLocations: readonly SavedLocationRecord[];
+  onSaveCurrentLocation: () => void;
   dataMode: 'live' | 'demo';
   onChangeDataMode: (mode: 'live' | 'demo') => void;
   onRefresh: () => void;
   isRefreshing: boolean;
   onOpenMobileMenu: () => void;
   onNavigateSettings: () => void;
-}
-
-interface NoticeItem {
-  id: string;
-  title: string;
-  detail: string;
-  unread: boolean;
+  userEmail: string | null;
+  userDisplayName: string | null;
+  onOpenAuth: () => void;
+  onSignOut: () => void;
+  notifications: readonly NotificationRecord[];
+  onMarkNotificationRead: (id: string) => void;
+  onMarkAllNotificationsRead: () => void;
 }
 
 export function TopNav({
   activeNav,
   selectedLocation,
   onSelectLocation,
+  savedLocations,
+  onSaveCurrentLocation,
   dataMode,
   onChangeDataMode,
   onRefresh,
   isRefreshing,
   onOpenMobileMenu,
   onNavigateSettings,
+  userEmail,
+  userDisplayName,
+  onOpenAuth,
+  onSignOut,
+  notifications,
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead,
 }: TopNavProps) {
   const [locationOpen, setLocationOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -63,27 +81,15 @@ export function TopNav({
   const [searchText, setSearchText] = useState('');
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
   const [geoPending, setGeoPending] = useState(false);
-  const [notices, setNotices] = useState<NoticeItem[]>([
-    {
-      id: 'n-live',
-      title: 'Open-Meteo live & historical data active',
-      detail:
-        'Current readings and 7-day curves come from Open-Meteo (CAMS modelled estimates) normalized to CPCB NAQI.',
-      unread: true,
-    },
-    {
-      id: 'n-phase3',
-      title: 'Push alerts & profiles arrive in Phase 3',
-      detail:
-        'Saved multi-location alert thresholds and household accounts are reserved for Phase 3.',
-      unread: true,
-    },
-  ]);
 
+  const isAuthenticated = Boolean(userEmail);
   const searchQuery = useLocationSearchQuery(searchText);
   const activeTitle =
     SIDEBAR_NAV_ITEMS.find((item) => item.id === activeNav)?.label ?? 'Overview';
-  const unreadCount = notices.filter((n) => n.unread).length;
+
+  const unreadCount = isAuthenticated
+    ? notifications.filter((n) => n.readAt === null).length
+    : 0;
 
   const closeAllPopovers = () => {
     setLocationOpen(false);
@@ -131,6 +137,11 @@ export function TopNav({
     );
   };
 
+  const initials = (userDisplayName || userEmail || 'A')
+    .trim()
+    .charAt(0)
+    .toUpperCase();
+
   return (
     <header className="sticky top-0 z-20 flex h-[68px] items-center justify-between gap-3 border-b border-[#e6ece7] bg-white/95 px-4 backdrop-blur-xs sm:px-7">
       <div className="flex min-w-0 items-center gap-3">
@@ -151,7 +162,7 @@ export function TopNav({
         </div>
       </div>
 
-      <div className="flex items-center gap-2 sm:gap-3">
+      <div className="flex items-center gap-2 sm:gap-2.5">
         {/* Live / Demo explicit mode toggle */}
         <div
           role="group"
@@ -195,7 +206,7 @@ export function TopNav({
               closeAllPopovers();
               setLocationOpen(next);
             }}
-            className="flex max-w-[185px] items-center gap-2 rounded-xl border border-[#e3eae5] bg-white px-3 py-2 text-[12px] font-medium text-[#34463f] transition-colors hover:border-[#cddad1] hover:bg-[#f8fbf9] sm:max-w-[240px]"
+            className="flex max-w-[175px] items-center gap-2 rounded-xl border border-[#e3eae5] bg-white px-3 py-2 text-[12px] font-medium text-[#34463f] transition-colors hover:border-[#cddad1] hover:bg-[#f8fbf9] sm:max-w-[230px]"
           >
             <MapPin size={14} className="shrink-0 text-[#2e765d]" />
             <span className="truncate">{selectedLocation.name}</span>
@@ -244,7 +255,7 @@ export function TopNav({
               </div>
 
               {searchText.trim().length >= 2 && (
-                <div className="mt-2 max-h-[170px] space-y-1 overflow-y-auto rounded-xl border border-[#edf2ee] bg-[#fafcfa] p-1.5">
+                <div className="mt-2 max-h-[160px] space-y-1 overflow-y-auto rounded-xl border border-[#edf2ee] bg-[#fafcfa] p-1.5">
                   {searchQuery.isLoading && (
                     <div className="px-2 py-2 text-[11.5px] text-[#7b8985]">
                       Searching GeoNames…
@@ -285,6 +296,38 @@ export function TopNav({
                 </div>
               )}
 
+              {isAuthenticated && savedLocations.length > 0 && (
+                <div className="mt-3">
+                  <div className="mb-1.5 text-[10.5px] font-semibold text-[#205d49]">
+                    Saved locations
+                  </div>
+                  <div className="space-y-1">
+                    {savedLocations.slice(0, 4).map((loc) => (
+                      <button
+                        key={loc.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectLocation({
+                            name: loc.name,
+                            latitude: loc.latitude,
+                            longitude: loc.longitude,
+                          });
+                          setLocationOpen(false);
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg border border-[#e3eae5] bg-[#f7faf8] px-2.5 py-1.5 text-left text-[11.5px] font-medium text-[#1d302e] hover:bg-[#eaf4ee]"
+                      >
+                        <span className="truncate">{loc.name}</span>
+                        {loc.isDefault && (
+                          <span className="text-[10px] font-bold text-[#205d49]">
+                            Default
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="mt-3">
                 <div className="mb-1.5 text-[10.5px] font-semibold text-[#7b8985]">
                   Quick cities
@@ -292,8 +335,10 @@ export function TopNav({
                 <div className="grid grid-cols-2 gap-1.5">
                   {QUICK_LOCATIONS.map((city) => {
                     const active =
-                      Math.abs(city.latitude - selectedLocation.latitude) < 0.01 &&
-                      Math.abs(city.longitude - selectedLocation.longitude) < 0.01;
+                      Math.abs(city.latitude - selectedLocation.latitude) <
+                        0.01 &&
+                      Math.abs(city.longitude - selectedLocation.longitude) <
+                        0.01;
                     return (
                       <button
                         key={city.name}
@@ -309,17 +354,31 @@ export function TopNav({
                             : 'border-[#e8eeea] bg-white text-[#42524c] hover:bg-[#f7faf8]',
                         )}
                       >
-                        <span className="truncate">{city.name.split(',')[0]}</span>
-                        {active && <Check size={12} className="shrink-0 text-[#205d49]" />}
+                        <span className="truncate">
+                          {city.name.split(',')[0]}
+                        </span>
+                        {active && (
+                          <Check size={12} className="shrink-0 text-[#205d49]" />
+                        )}
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              <p className="mt-3 text-[10px] text-[#84918c]">
-                Geocoding powered by Open-Meteo &amp; GeoNames.
-              </p>
+              {isAuthenticated && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSaveCurrentLocation();
+                    setLocationOpen(false);
+                  }}
+                  className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#205d49] bg-[#f4faf6] py-1.5 text-[11.5px] font-semibold text-[#205d49] hover:bg-[#eaf4ee]"
+                >
+                  <Bookmark size={12} />
+                  <span>Save {selectedLocation.name.split(',')[0]}</span>
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -338,7 +397,7 @@ export function TopNav({
           </button>
         )}
 
-        {/* Notifications */}
+        {/* Notifications Centre */}
         <div className="relative">
           <button
             type="button"
@@ -354,106 +413,180 @@ export function TopNav({
             <Bell size={18} />
             {unreadCount > 0 && (
               <span
-                className="absolute right-2 top-2 h-2 w-2 rounded-full border border-white bg-[#e68b5c]"
-                aria-hidden="true"
-              />
+                aria-label={`${unreadCount} unread notifications`}
+                className="absolute right-1.5 top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-[#e68b5c] px-1 text-[9px] font-bold text-white"
+              >
+                {unreadCount}
+              </span>
             )}
           </button>
 
           {notificationsOpen && (
             <div
               role="dialog"
-              aria-label="Notifications"
-              className="absolute right-0 top-12 z-40 w-[300px] rounded-2xl border border-[#e3eae5] bg-white p-4 shadow-lg"
+              aria-label="Notification centre"
+              className="absolute right-0 top-12 z-40 w-[320px] rounded-2xl border border-[#e3eae5] bg-white p-4 shadow-xl"
             >
               <div className="mb-2.5 flex items-center justify-between">
-                <span className="text-[12px] font-bold text-[#1d302e]">
-                  Notifications
+                <span className="text-[12.5px] font-bold text-[#1d302e]">
+                  Notification Centre
                 </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setNotices((prev) =>
-                      prev.map((item) => ({ ...item, unread: false })),
-                    )
-                  }
-                  className="text-[11px] font-semibold text-[#2e765d] hover:underline"
-                >
-                  Mark all read
-                </button>
-              </div>
-              <div className="space-y-2">
-                {notices.map((notice) => (
-                  <div
-                    key={notice.id}
-                    className={cn(
-                      'rounded-xl border p-2.5',
-                      notice.unread
-                        ? 'border-[#dceae0] bg-[#f4faf6]'
-                        : 'border-[#edf1ee] bg-[#fafbfa]',
-                    )}
+                {isAuthenticated && unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onMarkAllNotificationsRead}
+                    className="text-[11px] font-semibold text-[#2e765d] hover:underline"
                   >
-                    <div className="text-[12px] font-semibold text-[#1d302e]">
-                      {notice.title}
-                    </div>
-                    <p className="mt-0.5 text-[11px] leading-relaxed text-[#6b7a74]">
-                      {notice.detail}
-                    </p>
-                  </div>
-                ))}
+                    Mark all read
+                  </button>
+                )}
               </div>
+
+              {!isAuthenticated ? (
+                <div className="space-y-2.5">
+                  <p className="text-[11.5px] leading-relaxed text-[#6b7a74]">
+                    Sign in to configure AQI threshold alerts and receive in-app notifications.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotificationsOpen(false);
+                      onOpenAuth();
+                    }}
+                    className="w-full rounded-xl bg-[#205d49] py-2 text-[11.5px] font-semibold text-white hover:bg-[#174636]"
+                  >
+                    Sign in for alerts
+                  </button>
+                </div>
+              ) : notifications.length === 0 ? (
+                <div className="space-y-2.5">
+                  <p className="rounded-xl border border-dashed border-[#dce5de] bg-[#fafcfa] p-3 text-[11.5px] text-[#6b7a74]">
+                    No alert notifications yet. Configure an AQI threshold under Settings.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotificationsOpen(false);
+                      onNavigateSettings();
+                    }}
+                    className="w-full rounded-xl bg-[#eaf4ee] py-2 text-[11.5px] font-semibold text-[#205d49] hover:bg-[#dcece2]"
+                  >
+                    Configure AQI Alerts
+                  </button>
+                </div>
+              ) : (
+                <div className="max-h-[260px] space-y-2 overflow-y-auto">
+                  {notifications.map((notice) => {
+                    const unread = notice.readAt === null;
+                    return (
+                      <div
+                        key={notice.id}
+                        className={cn(
+                          'rounded-xl border p-2.5',
+                          unread
+                            ? 'border-[#dceae0] bg-[#f4faf6]'
+                            : 'border-[#edf1ee] bg-[#fafbfa]',
+                        )}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="text-[12px] font-semibold text-[#1d302e]">
+                            {notice.title}
+                          </div>
+                          {unread && (
+                            <button
+                              type="button"
+                              onClick={() => onMarkNotificationRead(notice.id)}
+                              className="shrink-0 text-[10px] font-semibold text-[#205d49] hover:underline"
+                            >
+                              Mark read
+                            </button>
+                          )}
+                        </div>
+                        <p className="mt-1 text-[11px] leading-relaxed text-[#6b7a74]">
+                          {notice.message}
+                        </p>
+                        <div className="mt-1 text-[10px] text-[#8b9691]">
+                          {new Date(notice.createdAt).toLocaleString()}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>
 
-        {/* User profile */}
+        {/* Auth / Profile */}
         <div className="relative">
-          <button
-            type="button"
-            aria-label="User profile menu"
-            aria-expanded={profileOpen}
-            onClick={() => {
-              const next = !profileOpen;
-              closeAllPopovers();
-              setProfileOpen(next);
-            }}
-            className="grid h-9 w-9 place-items-center rounded-full bg-[#dcebe1] text-[12px] font-bold text-[#205d49] ring-1 ring-[#cce1d4] transition-colors hover:bg-[#cfe4d6]"
-          >
-            <User size={16} />
-          </button>
+          {isAuthenticated ? (
+            <button
+              type="button"
+              aria-label="User profile menu"
+              aria-expanded={profileOpen}
+              onClick={() => {
+                const next = !profileOpen;
+                closeAllPopovers();
+                setProfileOpen(next);
+              }}
+              className="grid h-9 w-9 place-items-center rounded-full bg-[#205d49] text-[12px] font-bold text-white ring-1 ring-[#cce1d4] transition-colors hover:bg-[#174636]"
+            >
+              {initials}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#205d49] px-3 py-2 text-[12px] font-semibold text-white hover:bg-[#174636]"
+            >
+              <LogIn size={14} />
+              <span>Sign in</span>
+            </button>
+          )}
 
-          {profileOpen && (
+          {profileOpen && isAuthenticated && (
             <div
               role="dialog"
               aria-label="Profile menu"
-              className="absolute right-0 top-12 z-40 w-[260px] rounded-2xl border border-[#e3eae5] bg-white p-4 shadow-lg"
+              className="absolute right-0 top-12 z-40 w-[260px] rounded-2xl border border-[#e3eae5] bg-white p-4 shadow-xl"
             >
               <div className="flex items-center gap-2.5 border-b border-[#edf1ee] pb-3">
                 <div className="grid h-9 w-9 place-items-center rounded-full bg-[#dcebe1] text-[13px] font-bold text-[#205d49]">
-                  A
+                  {initials}
                 </div>
-                <div>
-                  <div className="text-[12.5px] font-bold text-[#1d302e]">
-                    AirAware Workspace
+                <div className="min-w-0">
+                  <div className="truncate text-[12.5px] font-bold text-[#1d302e]">
+                    {userDisplayName || 'AirAware Member'}
                   </div>
-                  <div className="text-[11px] text-[#7c8a84]">
-                    Phase 2 · Live Intelligence
+                  <div className="truncate text-[11px] text-[#7c8a84]">
+                    {userEmail}
                   </div>
                 </div>
               </div>
-              <p className="mt-2.5 text-[11px] leading-relaxed text-[#6b7a74]">
-                User accounts and saved family health profiles are planned for Phase 3.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setProfileOpen(false);
-                  onNavigateSettings();
-                }}
-                className="mt-3 w-full rounded-xl bg-[#eaf4ee] px-3 py-2 text-[12px] font-semibold text-[#205d49] hover:bg-[#dcece2]"
-              >
-                Check Integration Status
-              </button>
+              <div className="mt-3 space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileOpen(false);
+                    onNavigateSettings();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl bg-[#eaf4ee] px-3 py-2 text-[12px] font-semibold text-[#205d49] hover:bg-[#dcece2]"
+                >
+                  <User size={14} />
+                  <span>Preferences &amp; Alerts</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileOpen(false);
+                    onSignOut();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl border border-[#e8eeea] px-3 py-2 text-[12px] font-semibold text-[#6c7b75] hover:bg-[#fdf2f0] hover:text-[#9e362c]"
+                >
+                  <LogOut size={14} />
+                  <span>Sign out</span>
+                </button>
+              </div>
             </div>
           )}
         </div>

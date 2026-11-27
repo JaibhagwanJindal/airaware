@@ -5,6 +5,8 @@ export interface ServerIntegrationStatus {
   geminiModel: string;
   supabaseConfigured: boolean;
   supabaseServerWriteConfigured: boolean;
+  resendConfigured: boolean;
+  cronConfigured: boolean;
 }
 
 export function getServerEnv() {
@@ -16,6 +18,9 @@ export function getServerEnv() {
     supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || '',
     supabaseAnonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() || '',
     supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '',
+    cronSecret: process.env.CRON_SECRET?.trim() || '',
+    resendApiKey: process.env.RESEND_API_KEY?.trim() || '',
+    resendFromEmail: process.env.RESEND_FROM_EMAIL?.trim() || '',
   };
 }
 
@@ -29,5 +34,8 @@ export function getIntegrationStatus(): ServerIntegrationStatus {
     supabaseConfigured: env.supabaseUrl.length > 0 && env.supabaseAnonKey.length > 0,
     supabaseServerWriteConfigured:
       env.supabaseUrl.length > 0 && env.supabaseServiceRoleKey.length > 0,
+    resendConfigured:
+      env.resendApiKey.length > 0 && env.resendFromEmail.length > 0,
+    cronConfigured: env.cronSecret.length > 0,
   };
 }

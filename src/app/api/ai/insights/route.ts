@@ -55,6 +55,8 @@ export async function POST(request: Request) {
   try {
     const { insights, model } = await generateGroundedInsights(
       parsed.data.reading,
+      undefined,
+      parsed.data.preferences,
     );
 
     await persistAiInsightToSupabase({

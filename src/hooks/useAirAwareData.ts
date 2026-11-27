@@ -2,7 +2,11 @@
 
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type { ServerIntegrationStatus } from '@/lib/env';
-import type { VerifiedReadingContext } from '@/services/ai/ai-prompts';
+import type {
+  AiConversationTurn,
+  AiPreferenceContext,
+  VerifiedReadingContext,
+} from '@/services/ai/ai-prompts';
 import type { AiAskResponse, AiStructuredInsights } from '@/services/ai/ai.schemas';
 import type {
   AirQualitySeriesResult,
@@ -189,13 +193,16 @@ export function buildVerifiedReadingContext(
 
 export function useGenerateAiInsightsMutation() {
   return useMutation({
-    mutationFn: (reading: VerifiedReadingContext) =>
+    mutationFn: (payload: {
+      reading: VerifiedReadingContext;
+      preferences?: AiPreferenceContext;
+    }) =>
       fetchJsonOrThrow<{ insights: AiStructuredInsights; model: string }>(
         '/api/ai/insights',
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ reading }),
+          body: JSON.stringify(payload),
         },
       ),
   });
@@ -206,14 +213,18 @@ export function useAskAiMutation() {
     mutationFn: (payload: {
       question: string;
       reading: VerifiedReadingContext;
+      preferences?: AiPreferenceContext;
+      conversationId?: string;
+      history?: AiConversationTurn[];
     }) =>
-      fetchJsonOrThrow<{ response: AiAskResponse; model: string }>(
-        '/api/ai/ask',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        },
-      ),
+      fetchJsonOrThrow<{
+        response: AiAskResponse;
+        model: string;
+        conversationId?: string | null;
+      }>('/api/ai/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }),
   });
 }

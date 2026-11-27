@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Calendar, RefreshCw } from 'lucide-react';
 import {
   buildVerifiedReadingContext,
@@ -13,7 +13,26 @@ import {
   useNearbyStationsQuery,
   type SelectedGeoLocation,
 } from '@/hooks/useAirAwareData';
+import {
+  useDeleteAlertMutation,
+  useDeleteSavedLocationMutation,
+  useEvaluateAlertsMutation,
+  useMarkNotificationsReadMutation,
+  useNotificationsQuery,
+  useSavedLocationsQuery,
+  useSaveLocationMutation,
+  useSetDefaultLocationMutation,
+  useSupabaseAuth,
+  useUpdateProfileMutation,
+  useUpsertAlertMutation,
+  useUserAlertsQuery,
+  useUserProfileQuery,
+} from '@/hooks/useAuthAndUserData';
 import { getAqiCategoryMeta } from '@/lib/aqi-utils';
+import type {
+  AiConversationTurn,
+  AiPreferenceContext,
+} from '@/services/ai/ai-prompts';
 import type { AiStructuredInsights } from '@/services/ai/ai.schemas';
 import type {
   ChecklistAction,
@@ -23,10 +42,12 @@ import type {
   NavSectionId,
   RecommendationItem,
 } from '@/types/air-quality';
+import { AuthModal } from '../auth/AuthModal';
 import { AqiTrendChart } from '../charts/AqiTrendChart';
 import { HistoricalTrendPanel } from '../charts/HistoricalTrendPanel';
 import { Sidebar } from '../layout/Sidebar';
 import { QUICK_LOCATIONS, TopNav } from '../layout/TopNav';
+import { SavedLocationsPanel } from '../locations/SavedLocationsPanel';
 import { PollutionMapCard } from '../maps/PollutionMapCard';
 import { DailyChecklist } from '../recommendations/DailyChecklist';
 import { RecommendationSection } from '../recommendations/RecommendationSection';
@@ -81,8 +102,45 @@ export function AirAwareDashboard({
   );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [insightsOpen, setInsightsOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
 
-  // Store live AI insights per location key so switching locations never leaks stale insights
+  const appliedDefaultRef = useRef<string | null>(null);
+
+  const { user, signOut } = useSupabaseAuth();
+  const isAuthenticated = Boolean(user);
+
+  const profileQuery = useUserProfileQuery(isAuthenticated);
+  const updateProfileMutation = useUpdateProfileMutation();
+  const savedLocationsQuery = useSavedLocationsQuery(isAuthenticated);
+  const saveLocationMutation = useSaveLocationMutation();
+  const setDefaultLocationMutation = useSetDefaultLocationMutation();
+  const deleteSavedLocationMutation = useDeleteSavedLocationMutation();
+  const alertsQuery = useUserAlertsQuery(isAuthenticated);
+  const upsertAlertMutation = useUpsertAlertMutation();
+  const deleteAlertMutation = useDeleteAlertMutation();
+  const evaluateAlertsMutation = useEvaluateAlertsMutation();
+  const notificationsQuery = useNotificationsQuery(isAuthenticated);
+  const markNotifReadMutation = useMarkNotificationsReadMutation();
+
+  // Auto-select user's default saved location once upon login
+  useEffect(() => {
+    if (!user) {
+      appliedDefaultRef.current = null;
+      return;
+    }
+    const list = savedLocationsQuery.data?.locations;
+    if (!list || list.length === 0) return;
+    if (appliedDefaultRef.current === user.id) return;
+
+    const preferred = list.find((l) => l.isDefault) ?? list[0];
+    setSelectedGeo({
+      name: preferred.name,
+      latitude: preferred.latitude,
+      longitude: preferred.longitude,
+    });
+    appliedDefaultRef.current = user.id;
+  }, [user, savedLocationsQuery.data]);
+
   const locationKey = `${selectedGeo.latitude.toFixed(3)}:${selectedGeo.longitude.toFixed(3)}`;
   const [insightsByLocation, setInsightsByLocation] = useState<
     Record<string, { insights: AiStructuredInsights; model: string }>
@@ -127,25 +185,62 @@ export function AirAwareDashboard({
     return buildVerifiedReadingContext(liveReading, historyQuery.data);
   }, [liveReading, historyQuery.data]);
 
+  const userProfile = profileQuery.data?.profile ?? null;
+
+  const aiPreferences: AiPreferenceContext | undefined = useMemo(() => {
+    if (!userProfile) return undefined;
+    return {
+      activities: userProfile.activityPreferences
+        .activities as NonNullable<AiPreferenceContext>['activities'],
+      sensitivityLevel: userProfile.activityPreferences.sensitivityLevel,
+    };
+  }, [userProfile]);
+
   const activeLiveInsights = insightsByLocation[locationKey] ?? null;
 
   const handleGenerateLiveInsights = () => {
     if (!verifiedContext) return;
-    generateInsightsMutation.mutate(verifiedContext, {
-      onSuccess: (data) => {
-        setInsightsByLocation((prev) => ({
-          ...prev,
-          [locationKey]: data,
-        }));
+    generateInsightsMutation.mutate(
+      { reading: verifiedContext, preferences: aiPreferences },
+      {
+        onSuccess: (data) => {
+          setInsightsByLocation((prev) => ({
+            ...prev,
+            [locationKey]: data,
+          }));
+        },
       },
-    });
+    );
   };
 
-  const handleAskLiveQuestion = async (question: string) => {
+  const handleAskLiveQuestion = async (params: {
+    question: string;
+    conversationId?: string;
+    history?: AiConversationTurn[];
+  }) => {
     if (!verifiedContext) {
       throw new Error('Live air-quality data is not loaded yet.');
     }
-    return askAiMutation.mutateAsync({ question, reading: verifiedContext });
+    return askAiMutation.mutateAsync({
+      question: params.question,
+      reading: verifiedContext,
+      preferences: aiPreferences,
+      conversationId: params.conversationId,
+      history: params.history,
+    });
+  };
+
+  const handleSaveCurrentLocation = () => {
+    if (!isAuthenticated) {
+      setAuthModalOpen(true);
+      return;
+    }
+    saveLocationMutation.mutate({
+      name: selectedGeo.name,
+      latitude: selectedGeo.latitude,
+      longitude: selectedGeo.longitude,
+      isDefault: (savedLocationsQuery.data?.locations.length ?? 0) === 0,
+    });
   };
 
   const handleToggleChecklist = (id: string) => {
@@ -287,8 +382,12 @@ export function AirAwareDashboard({
     : activeLiveInsights
       ? activeLiveInsights.insights.keyPollutants
       : liveReading?.dataQuality.limitations ?? [
-          'Retrieving verified environmental observations.',
-        ];
+        'Retrieving verified environmental observations.',
+      ];
+
+  const savedLocations = savedLocationsQuery.data?.locations ?? [];
+  const notifications = notificationsQuery.data?.notifications ?? [];
+  const alerts = alertsQuery.data?.alerts ?? [];
 
   return (
     <div className="min-h-screen bg-[#f6f8f6] text-[#1d302e]">
@@ -304,15 +403,26 @@ export function AirAwareDashboard({
         <TopNav
           activeNav={activeNav}
           selectedLocation={selectedGeo}
-          onSelectLocation={(loc) => {
-            setSelectedGeo(loc);
-          }}
+          onSelectLocation={(loc) => setSelectedGeo(loc)}
+          savedLocations={savedLocations}
+          onSaveCurrentLocation={handleSaveCurrentLocation}
           dataMode={dataMode}
           onChangeDataMode={setDataMode}
           onRefresh={() => setRefreshNonce((n) => n + 1)}
           isRefreshing={currentQuery.isFetching || historyQuery.isFetching}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onNavigateSettings={() => setActiveNav('settings')}
+          userEmail={user?.email ?? null}
+          userDisplayName={userProfile?.displayName ?? null}
+          onOpenAuth={() => setAuthModalOpen(true)}
+          onSignOut={() => void signOut()}
+          notifications={notifications}
+          onMarkNotificationRead={(id) =>
+            markNotifReadMutation.mutate({ notificationId: id })
+          }
+          onMarkAllNotificationsRead={() =>
+            markNotifReadMutation.mutate({ markAll: true })
+          }
         />
 
         <main className="mx-auto w-full max-w-[1320px] flex-1 px-4 py-6 sm:px-7 sm:py-7">
@@ -321,11 +431,10 @@ export function AirAwareDashboard({
             <div>
               <div className="inline-flex items-center gap-2 text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#2e765d]">
                 <span
-                  className={`h-2 w-2 rounded-full ring-4 ${
-                    isLive
-                      ? 'bg-[#2e765d] ring-[#dff0e5]'
-                      : 'bg-[#d46c3b] ring-[#fdebe2]'
-                  }`}
+                  className={`h-2 w-2 rounded-full ring-4 ${isLive
+                    ? 'bg-[#2e765d] ring-[#dff0e5]'
+                    : 'bg-[#d46c3b] ring-[#fdebe2]'
+                    }`}
                   aria-hidden="true"
                 />
                 <span>
@@ -338,25 +447,24 @@ export function AirAwareDashboard({
                 Breathe a little <span className="text-[#2e765d]">smarter.</span>
               </h1>
               <p className="mt-1 text-[13.5px] text-[#6d7c76]">
-                {isLive ? 'Live air-quality intelligence and routine guidance for ' : 'Illustrative sample scenario for '}
+                {isLive
+                  ? 'Live air-quality intelligence and routine guidance for '
+                  : 'Illustrative sample scenario for '}
                 <strong className="font-semibold text-[#33463f]">
                   {isLive ? selectedGeo.name : demoSnapshot.name}
                 </strong>
-                .
+                {userProfile ? ` · Tailored for ${userProfile.displayName}` : ''}.
               </p>
             </div>
 
             <div className="inline-flex items-center gap-2 rounded-xl border border-[#e3eae5] bg-white px-3.5 py-2 text-[12px] font-medium text-[#4a5b54]">
               <Calendar size={15} className="text-[#2e765d]" />
               <span>
-                {isLive
-                  ? 'Open-Meteo CAMS · CPCB NAQI'
-                  : 'Phase 1 Demo Dataset'}
+                {isLive ? 'Open-Meteo CAMS · CPCB NAQI' : 'Demo Dataset'}
               </span>
             </div>
           </div>
 
-          {/* Explicit error banner when live provider fails (never silent fake fallback) */}
           {isLive && currentQuery.isError && (
             <div
               role="alert"
@@ -369,8 +477,8 @@ export function AirAwareDashboard({
                     Could not load live air-quality readings
                   </strong>
                   <p className="mt-0.5 text-[12px]">
-                    {currentQuery.error.message} AirAware will never display fake readings as
-                    live data.
+                    {currentQuery.error.message} AirAware will never display fake
+                    readings as live data.
                   </p>
                 </div>
               </div>
@@ -394,7 +502,6 @@ export function AirAwareDashboard({
             </div>
           )}
 
-          {/* Active View */}
           {activeNav === 'overview' && (
             <div className="space-y-5">
               <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.12fr_0.88fr]">
@@ -416,6 +523,24 @@ export function AirAwareDashboard({
                   />
                 )}
               </div>
+
+              <SavedLocationsPanel
+                isAuthenticated={isAuthenticated}
+                savedLocations={savedLocations}
+                isLoading={savedLocationsQuery.isLoading}
+                currentGeo={selectedGeo}
+                onSelectLocation={setSelectedGeo}
+                onSaveCurrent={handleSaveCurrentLocation}
+                onSetDefault={(id) => setDefaultLocationMutation.mutate(id)}
+                onDelete={(id) => deleteSavedLocationMutation.mutate(id)}
+                isSaving={saveLocationMutation.isPending}
+                saveError={
+                  saveLocationMutation.isError
+                    ? saveLocationMutation.error.message
+                    : null
+                }
+                onOpenAuth={() => setAuthModalOpen(true)}
+              />
 
               <PollutantGrid
                 pollutants={activePollutants}
@@ -488,6 +613,7 @@ export function AirAwareDashboard({
               pollutants={activePollutants}
               pollutantsLoading={isLive && currentQuery.isLoading}
               selectedGeo={selectedGeo}
+              onSelectLocation={setSelectedGeo}
               history={historyQuery.data}
               forecast={forecastQuery.data}
               historyLoading={historyQuery.isLoading}
@@ -499,6 +625,19 @@ export function AirAwareDashboard({
               demoTrendSummary={demoSnapshot.trendSummary}
               stationsResult={stationsQuery.data}
               stationsLoading={stationsQuery.isLoading}
+              isAuthenticated={isAuthenticated}
+              savedLocations={savedLocations}
+              savedLoading={savedLocationsQuery.isLoading}
+              onSaveCurrent={handleSaveCurrentLocation}
+              onSetDefaultLocation={(id) => setDefaultLocationMutation.mutate(id)}
+              onDeleteSavedLocation={(id) => deleteSavedLocationMutation.mutate(id)}
+              saveLocPending={saveLocationMutation.isPending}
+              saveLocError={
+                saveLocationMutation.isError
+                  ? saveLocationMutation.error.message
+                  : null
+              }
+              onOpenAuth={() => setAuthModalOpen(true)}
             />
           )}
 
@@ -536,6 +675,30 @@ export function AirAwareDashboard({
               status={statusQuery.data}
               dataMode={dataMode}
               onChangeDataMode={setDataMode}
+              isAuthenticated={isAuthenticated}
+              onOpenAuth={() => setAuthModalOpen(true)}
+              profile={userProfile}
+              onSaveProfile={(input) => updateProfileMutation.mutateAsync(input)}
+              profileSaving={updateProfileMutation.isPending}
+              currentGeo={selectedGeo}
+              savedLocations={savedLocations}
+              savedLoading={savedLocationsQuery.isLoading}
+              onSelectLocation={setSelectedGeo}
+              onSaveCurrent={handleSaveCurrentLocation}
+              onSetDefaultLocation={(id) => setDefaultLocationMutation.mutate(id)}
+              onDeleteSavedLocation={(id) => deleteSavedLocationMutation.mutate(id)}
+              saveLocPending={saveLocationMutation.isPending}
+              saveLocError={
+                saveLocationMutation.isError
+                  ? saveLocationMutation.error.message
+                  : null
+              }
+              alerts={alerts}
+              onUpsertAlert={(input) => upsertAlertMutation.mutateAsync(input)}
+              onDeleteAlert={(id) => deleteAlertMutation.mutateAsync(id)}
+              onEvaluateAlerts={() => evaluateAlertsMutation.mutateAsync()}
+              alertSaving={upsertAlertMutation.isPending}
+              alertEvaluating={evaluateAlertsMutation.isPending}
             />
           )}
         </main>
@@ -566,6 +729,11 @@ export function AirAwareDashboard({
         }
         onGenerateLiveInsights={handleGenerateLiveInsights}
         onAskLiveQuestion={handleAskLiveQuestion}
+      />
+
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
       />
     </div>
   );

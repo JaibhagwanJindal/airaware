@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { checkRateLimit, getClientRateLimitKey } from '@/lib/rate-limit';
+import { getAuthenticatedSupabaseContext } from '@/lib/supabase/server';
 import { aiAskRequestSchema } from '@/lib/validation/api.schemas';
 import {
   AiServiceConfigError,
@@ -7,6 +8,7 @@ import {
   answerAirQualityQuestion,
 } from '@/services/ai/gemini.service';
 import { persistAiInsightToSupabase } from '@/services/db/readings.repository';
+import { persistConversationTurn } from '@/services/user/user-data.service';
 
 const MAX_BODY_BYTES = 24_000;
 
@@ -56,19 +58,45 @@ export async function POST(request: Request) {
     const { response, model } = await answerAirQualityQuestion(
       parsed.data.question,
       parsed.data.reading,
+      undefined,
+      {
+        preferences: parsed.data.preferences,
+        history: parsed.data.history,
+      },
     );
 
-    await persistAiInsightToSupabase({
-      latitude: parsed.data.reading.latitude,
-      longitude: parsed.data.reading.longitude,
-      locationName: parsed.data.reading.locationName,
-      readingReference: parsed.data.reading.measuredAt,
-      insightType: 'qa',
-      responseData: response,
-      model,
-    }).catch(() => false);
+    let conversationId = parsed.data.conversationId ?? null;
+    const { supabase, user } = await getAuthenticatedSupabaseContext();
+    if (supabase && user) {
+      conversationId = await persistConversationTurn({
+        supabase,
+        userId: user.id,
+        conversationId: parsed.data.conversationId,
+        locationName: parsed.data.reading.locationName,
+        question: parsed.data.question,
+        answer: response.answer,
+        metadata: {
+          model,
+          aqi: parsed.data.reading.aqi,
+          measuredAt: parsed.data.reading.measuredAt,
+        },
+      }).catch(() => conversationId);
+    } else {
+      await persistAiInsightToSupabase({
+        latitude: parsed.data.reading.latitude,
+        longitude: parsed.data.reading.longitude,
+        locationName: parsed.data.reading.locationName,
+        readingReference: parsed.data.reading.measuredAt,
+        insightType: 'qa',
+        responseData: response,
+        model,
+      }).catch(() => false);
+    }
 
-    return NextResponse.json({ response, model }, { status: 200 });
+    return NextResponse.json(
+      { response, model, conversationId },
+      { status: 200 },
+    );
   } catch (error) {
     if (error instanceof AiServiceConfigError) {
       return NextResponse.json({ error: error.message }, { status: 503 });

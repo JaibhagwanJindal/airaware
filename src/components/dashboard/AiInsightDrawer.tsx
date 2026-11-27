@@ -7,10 +7,14 @@ import {
   CheckCircle2,
   Info,
   Loader2,
+  MessageSquare,
   Sparkles,
   X,
 } from 'lucide-react';
-import type { VerifiedReadingContext } from '@/services/ai/ai-prompts';
+import type {
+  AiConversationTurn,
+  VerifiedReadingContext,
+} from '@/services/ai/ai-prompts';
 import type { AiAskResponse, AiStructuredInsights } from '@/services/ai/ai.schemas';
 import type { DemoLocationSnapshot } from '@/types/air-quality';
 
@@ -25,9 +29,15 @@ interface AiInsightDrawerProps {
   liveInsightsLoading: boolean;
   liveInsightsError: string | null;
   onGenerateLiveInsights: () => void;
-  onAskLiveQuestion: (
-    question: string,
-  ) => Promise<{ response: AiAskResponse; model: string }>;
+  onAskLiveQuestion: (params: {
+    question: string;
+    conversationId?: string;
+    history?: AiConversationTurn[];
+  }) => Promise<{
+    response: AiAskResponse;
+    model: string;
+    conversationId?: string | null;
+  }>;
 }
 
 const LIVE_PROMPTS = [
@@ -69,10 +79,16 @@ export function AiInsightDrawer({
   );
   const [askLoading, setAskLoading] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
-  const [liveAnswer, setLiveAnswer] = useState<{
-    response: AiAskResponse;
-    model: string;
-  } | null>(null);
+  const [conversationId, setConversationId] = useState<string | undefined>(
+    undefined,
+  );
+  const [turns, setTurns] = useState<
+    Array<{
+      role: 'user' | 'assistant';
+      content: string;
+      details?: AiAskResponse;
+    }>
+  >([]);
 
   if (!open) return null;
 
@@ -95,9 +111,28 @@ export function AiInsightDrawer({
 
     setAskError(null);
     setAskLoading(true);
+    const historySlice: AiConversationTurn[] = turns
+      .slice(-4)
+      .map((t) => ({ role: t.role, content: t.content }));
+
     try {
-      const result = await onAskLiveQuestion(text);
-      setLiveAnswer(result);
+      const result = await onAskLiveQuestion({
+        question: text,
+        conversationId,
+        history: historySlice,
+      });
+      if (result.conversationId) {
+        setConversationId(result.conversationId);
+      }
+      setTurns((prev) => [
+        ...prev,
+        { role: 'user', content: text },
+        {
+          role: 'assistant',
+          content: result.response.answer,
+          details: result.response,
+        },
+      ]);
       if (!promptText) setQuestion('');
     } catch (err) {
       setAskError(
@@ -133,7 +168,7 @@ export function AiInsightDrawer({
         aria-modal="true"
         aria-labelledby="insight-drawer-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex h-full w-full max-w-[460px] flex-col bg-white shadow-2xl"
+        className="flex h-full w-full max-w-[470px] flex-col bg-white shadow-2xl"
       >
         <div className="flex items-center gap-3 border-b border-[#e6ece7] px-5 py-4">
           <div className="grid h-9 w-9 place-items-center rounded-xl bg-[#eaf4ee] text-[#205d49]">
@@ -213,7 +248,7 @@ export function AiInsightDrawer({
                     Grounded in verified readings
                   </strong>
                   <span>
-                    Gemini explains only retrieved pollutants, units &amp; timestamps.
+                    Personalized to your routine preferences without inventing values.
                   </span>
                 </div>
                 <button
@@ -298,11 +333,65 @@ export function AiInsightDrawer({
                 </div>
               )}
 
-              {/* Live Q&A section */}
+              {/* Live multi-turn Q&A section */}
               <div className="rounded-xl border border-[#e1ede4] bg-[#f4faf6] p-4">
-                <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#205d49]">
-                  Ask About Current Conditions
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#205d49]">
+                    <MessageSquare size={12} />
+                    <span>Conversation Assistant</span>
+                  </span>
+                  {turns.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTurns([]);
+                        setConversationId(undefined);
+                      }}
+                      className="text-[10.5px] font-semibold text-[#5c6c65] hover:underline"
+                    >
+                      New topic
+                    </button>
+                  )}
                 </div>
+
+                {turns.length > 0 && (
+                  <div className="mt-3 space-y-2.5">
+                    {turns.map((turn, idx) =>
+                      turn.role === 'user' ? (
+                        <div
+                          key={idx}
+                          className="ml-6 rounded-xl bg-[#205d49] px-3 py-2 text-[12px] text-white"
+                        >
+                          {turn.content}
+                        </div>
+                      ) : (
+                        <div
+                          key={idx}
+                          className="space-y-1.5 rounded-xl bg-white p-3 text-[12px] shadow-2xs"
+                        >
+                          <p className="leading-relaxed text-[#1d302e]">
+                            {turn.content}
+                          </p>
+                          {turn.details && (
+                            <>
+                              <div className="border-t border-[#edf2ee] pt-1.5 text-[11px] text-[#5c6c65]">
+                                <strong>Observations:</strong>{' '}
+                                {turn.details.supportingObservations.join(' · ')}
+                              </div>
+                              <div className="text-[11px] text-[#205d49]">
+                                <strong>Precautions:</strong>{' '}
+                                {turn.details.precautions.join(' · ')}
+                              </div>
+                              <div className="text-[10.5px] text-[#7c8a84]">
+                                {turn.details.dataLimitations}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      ),
+                    )}
+                  </div>
+                )}
 
                 {askLoading && (
                   <div className="mt-2.5 flex items-center gap-2 rounded-xl bg-white p-3 text-[12px] text-[#54645e]">
@@ -315,25 +404,6 @@ export function AiInsightDrawer({
                   <p className="mt-2.5 rounded-xl border border-[#efc8c4] bg-[#fdf3f2] p-3 text-[11.5px] text-[#9e362c]">
                     {askError}
                   </p>
-                )}
-
-                {liveAnswer && !askLoading && (
-                  <div className="mt-2.5 space-y-2 rounded-xl bg-white p-3 text-[12px] shadow-2xs">
-                    <p className="leading-relaxed text-[#1d302e]">
-                      {liveAnswer.response.answer}
-                    </p>
-                    <div className="border-t border-[#edf2ee] pt-2 text-[11px] text-[#5c6c65]">
-                      <strong>Observations used:</strong>{' '}
-                      {liveAnswer.response.supportingObservations.join(' · ')}
-                    </div>
-                    <div className="text-[11px] text-[#205d49]">
-                      <strong>Precautions:</strong>{' '}
-                      {liveAnswer.response.precautions.join(' · ')}
-                    </div>
-                    <div className="text-[10.5px] text-[#7c8a84]">
-                      {liveAnswer.response.dataLimitations}
-                    </div>
-                  </div>
                 )}
 
                 <div className="mt-3 flex flex-wrap gap-1.5">

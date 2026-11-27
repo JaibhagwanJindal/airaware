@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  ALLOWED_ACTIVITIES,
+  SENSITIVITY_LEVELS,
+} from '@/lib/validation/phase3.schemas';
 
 export const coordinatesQuerySchema = z.object({
   lat: z.coerce
@@ -66,8 +70,21 @@ export const verifiedReadingContextSchema = z.object({
     .optional(),
 });
 
+export const aiPreferenceContextSchema = z
+  .object({
+    activities: z.array(z.enum(ALLOWED_ACTIVITIES)).max(6).default([]),
+    sensitivityLevel: z.enum(SENSITIVITY_LEVELS).default('standard'),
+  })
+  .optional();
+
+export const aiConversationTurnSchema = z.object({
+  role: z.enum(['user', 'assistant']),
+  content: z.string().trim().min(1).max(1000),
+});
+
 export const aiInsightsRequestSchema = z.object({
   reading: verifiedReadingContextSchema,
+  preferences: aiPreferenceContextSchema,
 });
 
 export const aiAskRequestSchema = z.object({
@@ -77,4 +94,7 @@ export const aiAskRequestSchema = z.object({
     .min(3, 'Please enter a question of at least 3 characters')
     .max(500, 'Question must be 500 characters or fewer'),
   reading: verifiedReadingContextSchema,
+  preferences: aiPreferenceContextSchema,
+  conversationId: z.string().uuid().optional(),
+  history: z.array(aiConversationTurnSchema).max(6).optional(),
 });

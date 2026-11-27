@@ -1,11 +1,29 @@
-import { CheckCircle2, CloudCog, Database, Radio, Shield, Sparkles, Users } from 'lucide-react';
+import {
+  CheckCircle2,
+  Clock,
+  CloudCog,
+  Database,
+  Mail,
+  Radio,
+  Sparkles,
+  Users,
+} from 'lucide-react';
 import type { SelectedGeoLocation } from '@/hooks/useAirAwareData';
-import type { ServerIntegrationStatus } from '@/lib/env';
+import type { UserAlertItem } from '@/hooks/useAuthAndUserData';
 import { AQI_SCALE_BANDS } from '@/lib/aqi-utils';
+import type { ServerIntegrationStatus } from '@/lib/env';
+import type {
+  UpsertAlertInput,
+  UserPreferencesInput,
+} from '@/lib/validation/phase3.schemas';
 import type {
   AirQualitySeriesResult,
   NearbyStationsResult,
 } from '@/services/air-quality/air-quality.types';
+import type {
+  SavedLocationRecord,
+  UserProfileRecord,
+} from '@/services/user/user-data.service';
 import type {
   ChecklistAction,
   CommunityInitiative,
@@ -14,7 +32,9 @@ import type {
 } from '@/types/air-quality';
 import { AqiTrendChart } from '../charts/AqiTrendChart';
 import { HistoricalTrendPanel } from '../charts/HistoricalTrendPanel';
+import { SavedLocationsPanel } from '../locations/SavedLocationsPanel';
 import { PollutionMapCard } from '../maps/PollutionMapCard';
+import { AlertsAndPreferencesPanel } from '../notifications/AlertsAndPreferencesPanel';
 import { DailyChecklist } from '../recommendations/DailyChecklist';
 import { RecommendationSection } from '../recommendations/RecommendationSection';
 import { AiInsightCard } from './AiInsightCard';
@@ -28,6 +48,7 @@ interface AirQualityViewProps {
   pollutants: readonly PollutantDisplayItem[];
   pollutantsLoading: boolean;
   selectedGeo: SelectedGeoLocation;
+  onSelectLocation: (loc: SelectedGeoLocation) => void;
   history?: AirQualitySeriesResult;
   forecast?: AirQualitySeriesResult;
   historyLoading: boolean;
@@ -37,6 +58,15 @@ interface AirQualityViewProps {
   demoTrendSummary?: string;
   stationsResult?: NearbyStationsResult;
   stationsLoading: boolean;
+  isAuthenticated: boolean;
+  savedLocations: readonly SavedLocationRecord[];
+  savedLoading: boolean;
+  onSaveCurrent: () => void;
+  onSetDefaultLocation: (id: string) => void;
+  onDeleteSavedLocation: (id: string) => void;
+  saveLocPending: boolean;
+  saveLocError: string | null;
+  onOpenAuth: () => void;
 }
 
 export function AirQualityView({
@@ -45,6 +75,7 @@ export function AirQualityView({
   pollutants,
   pollutantsLoading,
   selectedGeo,
+  onSelectLocation,
   history,
   forecast,
   historyLoading,
@@ -54,6 +85,15 @@ export function AirQualityView({
   demoTrendSummary = '',
   stationsResult,
   stationsLoading,
+  isAuthenticated,
+  savedLocations,
+  savedLoading,
+  onSaveCurrent,
+  onSetDefaultLocation,
+  onDeleteSavedLocation,
+  saveLocPending,
+  saveLocError,
+  onOpenAuth,
 }: AirQualityViewProps) {
   return (
     <div className="space-y-5">
@@ -71,6 +111,20 @@ export function AirQualityView({
           <AqiTrendChart data={demoHourly} trendSummary={demoTrendSummary} />
         )}
       </div>
+
+      <SavedLocationsPanel
+        isAuthenticated={isAuthenticated}
+        savedLocations={savedLocations}
+        isLoading={savedLoading}
+        currentGeo={selectedGeo}
+        onSelectLocation={onSelectLocation}
+        onSaveCurrent={onSaveCurrent}
+        onSetDefault={onSetDefaultLocation}
+        onDelete={onDeleteSavedLocation}
+        isSaving={saveLocPending}
+        saveError={saveLocError}
+        onOpenAuth={onOpenAuth}
+      />
 
       <PollutantGrid
         pollutants={pollutants}
@@ -104,10 +158,16 @@ export function AirQualityView({
             <div
               key={band.category}
               className="rounded-xl border p-3.5"
-              style={{ backgroundColor: band.bgTint, borderColor: band.borderTint }}
+              style={{
+                backgroundColor: band.bgTint,
+                borderColor: band.borderTint,
+              }}
             >
               <div className="flex items-center justify-between">
-                <strong className="text-[13px] font-bold" style={{ color: band.color }}>
+                <strong
+                  className="text-[13px] font-bold"
+                  style={{ color: band.color }}
+                >
                   {band.category}
                 </strong>
                 <span className="text-[11px] font-semibold text-[#5a6963]">
@@ -166,7 +226,10 @@ export function InsightsView({
                 key={driver}
                 className="flex items-start gap-2.5 rounded-xl border border-[#ebf0ec] bg-[#fafcfa] p-3.5 text-[12.5px] leading-relaxed text-[#42524c]"
               >
-                <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-[#2e765d]" />
+                <CheckCircle2
+                  size={16}
+                  className="mt-0.5 shrink-0 text-[#2e765d]"
+                />
                 <span>{driver}</span>
               </li>
             ))}
@@ -181,19 +244,23 @@ export function InsightsView({
             How AirAware grounds Gemini responses
           </h2>
           <p className="mt-2 text-[12.5px] leading-relaxed text-[#5c6c65]">
-            AirAware separates pollution measurement from AI reasoning. Gemini never invents AQI
-            readings; it interprets verified provider measurements, units, timestamps, and
-            historical deltas passed from server-side APIs.
+            AirAware separates pollution measurement from AI reasoning. Gemini
+            never invents AQI readings; it interprets verified provider
+            measurements, units, timestamps, historical deltas, and your routine
+            preferences.
           </p>
           <div className="mt-4 space-y-2.5 rounded-xl border border-[#e1ede4] bg-[#f4faf6] p-4 text-[12px] text-[#354740]">
             <div>
-              <strong>1. Verified Readings:</strong> Open-Meteo CAMS + CPCB sub-index normalization.
+              <strong>1. Verified Readings:</strong> Open-Meteo CAMS + CPCB
+              sub-index normalization.
             </div>
             <div>
-              <strong>2. Structured Validation:</strong> Zod schemas validate every external and AI payload.
+              <strong>2. Structured Validation:</strong> Zod schemas validate
+              every external and AI payload.
             </div>
             <div>
-              <strong>3. Transparent Limits:</strong> Missing pollutants or modelled estimates are disclosed.
+              <strong>3. User Personalization:</strong> Tailored to your saved
+              activities &amp; sensitivity preference.
             </div>
           </div>
           <button
@@ -235,7 +302,10 @@ export function RecommendationsView({
         onToggle={onToggleChecklist}
         onReset={onResetChecklist}
       />
-      <RecommendationSection items={recommendations} sourceBadge={sourceBadge} />
+      <RecommendationSection
+        items={recommendations}
+        sourceBadge={sourceBadge}
+      />
     </div>
   );
 }
@@ -307,10 +377,54 @@ export function SettingsView({
   status,
   dataMode,
   onChangeDataMode,
+  isAuthenticated,
+  onOpenAuth,
+  profile,
+  onSaveProfile,
+  profileSaving,
+  currentGeo,
+  savedLocations,
+  savedLoading,
+  onSelectLocation,
+  onSaveCurrent,
+  onSetDefaultLocation,
+  onDeleteSavedLocation,
+  saveLocPending,
+  saveLocError,
+  alerts,
+  onUpsertAlert,
+  onDeleteAlert,
+  onEvaluateAlerts,
+  alertSaving,
+  alertEvaluating,
 }: {
   status?: ServerIntegrationStatus;
   dataMode: 'live' | 'demo';
   onChangeDataMode: (mode: 'live' | 'demo') => void;
+  isAuthenticated: boolean;
+  onOpenAuth: () => void;
+  profile: UserProfileRecord | null;
+  onSaveProfile: (input: UserPreferencesInput) => Promise<unknown>;
+  profileSaving: boolean;
+  currentGeo: SelectedGeoLocation;
+  savedLocations: readonly SavedLocationRecord[];
+  savedLoading: boolean;
+  onSelectLocation: (loc: SelectedGeoLocation) => void;
+  onSaveCurrent: () => void;
+  onSetDefaultLocation: (id: string) => void;
+  onDeleteSavedLocation: (id: string) => void;
+  saveLocPending: boolean;
+  saveLocError: string | null;
+  alerts: readonly UserAlertItem[];
+  onUpsertAlert: (input: UpsertAlertInput) => Promise<unknown>;
+  onDeleteAlert: (id: string) => Promise<unknown>;
+  onEvaluateAlerts: () => Promise<{
+    evaluated: number;
+    triggered: number;
+    details: Array<{ locationName: string; triggered: boolean; reason: string }>;
+  }>;
+  alertSaving: boolean;
+  alertEvaluating: boolean;
 }) {
   const cards = [
     {
@@ -319,7 +433,7 @@ export function SettingsView({
       active: true,
       badge: status ? `${status.airQualityProvider} (Active)` : 'open-meteo',
       description:
-        'Retrieves current, 7-day historical, and 24-hour forecast pollutant concentrations via Open-Meteo CAMS (modelled data, no API key required).',
+        'Retrieves current, 7-day historical, and 24-hour forecast pollutant concentrations via Open-Meteo CAMS.',
     },
     {
       icon: Radio,
@@ -327,7 +441,7 @@ export function SettingsView({
       active: Boolean(status?.openAqConfigured),
       badge: status?.openAqConfigured ? 'Configured' : 'Optional Key Needed',
       description:
-        'Adds nearby physical ground monitoring station markers to the map when OPENAQ_API_KEY is configured in .env.local.',
+        'Adds nearby physical monitoring station markers to the map when OPENAQ_API_KEY is configured.',
     },
     {
       icon: Sparkles,
@@ -337,38 +451,77 @@ export function SettingsView({
         ? `Ready (${status.geminiModel})`
         : 'Needs GEMINI_API_KEY',
       description:
-        'Generates grounded structured insights and answers activity questions strictly from verified readings.',
+        'Generates grounded structured insights and personalized routine Q&A strictly from verified readings.',
     },
     {
       icon: Database,
-      title: 'Supabase PostgreSQL Persistence',
-      active: Boolean(status?.supabaseServerWriteConfigured),
-      badge: status?.supabaseServerWriteConfigured
-        ? 'Connected'
+      title: 'Supabase Auth & RLS Database',
+      active: Boolean(status?.supabaseConfigured),
+      badge: status?.supabaseConfigured
+        ? 'Auth & RLS Active'
         : 'Needs Supabase Keys',
       description:
-        'Stores locations, historical AQI snapshots, and AI insights via server-side service role client.',
+        'Persists user profiles, saved locations, alerts, notifications, and conversations with Row Level Security.',
     },
     {
-      icon: Shield,
-      title: 'User Accounts & Profiles',
-      active: false,
-      badge: 'Planned for Phase 3',
+      icon: Mail,
+      title: 'Optional Email Alerts (Resend)',
+      active: Boolean(status?.resendConfigured),
+      badge: status?.resendConfigured ? 'Configured' : 'Optional Keys Needed',
       description:
-        'Multi-location saved watchlists, personalized sensitivity profiles, and alert rules.',
+        'Sends threshold alert emails via Resend when RESEND_API_KEY and verified RESEND_FROM_EMAIL are configured.',
+    },
+    {
+      icon: Clock,
+      title: 'Scheduled Alert Evaluation',
+      active: Boolean(status?.cronConfigured),
+      badge: status?.cronConfigured
+        ? 'Cron Secret Set'
+        : 'Needs CRON_SECRET',
+      description:
+        'Vercel Cron calls /api/cron/evaluate-alerts every 6 hours when CRON_SECRET and service_role are configured.',
     },
   ];
 
   return (
     <div className="space-y-5">
+      <AlertsAndPreferencesPanel
+        isAuthenticated={isAuthenticated}
+        onOpenAuth={onOpenAuth}
+        profile={profile}
+        onSaveProfile={onSaveProfile}
+        profileSaving={profileSaving}
+        currentGeo={currentGeo}
+        alerts={alerts}
+        onUpsertAlert={onUpsertAlert}
+        onDeleteAlert={onDeleteAlert}
+        onEvaluateAlerts={onEvaluateAlerts}
+        alertSaving={alertSaving}
+        alertEvaluating={alertEvaluating}
+      />
+
+      <SavedLocationsPanel
+        isAuthenticated={isAuthenticated}
+        savedLocations={savedLocations}
+        isLoading={savedLoading}
+        currentGeo={currentGeo}
+        onSelectLocation={onSelectLocation}
+        onSaveCurrent={onSaveCurrent}
+        onSetDefault={onSetDefaultLocation}
+        onDelete={onDeleteSavedLocation}
+        isSaving={saveLocPending}
+        saveError={saveLocError}
+        onOpenAuth={onOpenAuth}
+      />
+
       <section className="rounded-2xl border border-[#e6ece7] bg-white p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-[#7c8a84]">
-              Phase 2 Integrations &amp; Mode
+              Platform Configuration
             </span>
             <h2 className="mt-1 font-[Manrope,sans-serif] text-[19px] font-bold text-[#1d302e]">
-              System Status &amp; Data Source Control
+              System Status &amp; Data Mode
             </h2>
           </div>
 
@@ -393,12 +546,12 @@ export function SettingsView({
                   : 'border border-[#e2eae4] bg-white text-[#485952]'
               }`}
             >
-              Phase 1 Demo Mode
+              Demo Mode
             </button>
           </div>
         </div>
 
-        <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {cards.map(({ icon: Icon, title, active, badge, description }) => (
             <div
               key={title}
@@ -409,7 +562,7 @@ export function SettingsView({
                   <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#eaf4ee] text-[#205d49]">
                     <Icon size={16} />
                   </span>
-                  <h3 className="font-[Manrope,sans-serif] text-[13.5px] font-bold text-[#1d302e]">
+                  <h3 className="font-[Manrope,sans-serif] text-[13px] font-bold text-[#1d302e]">
                     {title}
                   </h3>
                 </div>
@@ -423,7 +576,7 @@ export function SettingsView({
                   {badge}
                 </span>
               </div>
-              <p className="mt-2 text-[12px] leading-relaxed text-[#65756f]">
+              <p className="mt-2 text-[11.5px] leading-relaxed text-[#65756f]">
                 {description}
               </p>
             </div>

@@ -4,6 +4,8 @@ import {
   AIRAWARE_SYSTEM_INSTRUCTION,
   buildAskPrompt,
   buildInsightsPrompt,
+  type AiConversationTurn,
+  type AiPreferenceContext,
   type VerifiedReadingContext,
 } from './ai-prompts';
 import {
@@ -168,6 +170,7 @@ function parseValidatedJson<T>(
 export async function generateGroundedInsights(
   reading: VerifiedReadingContext,
   injectedClient?: GeminiClient,
+  preferences?: AiPreferenceContext,
 ): Promise<{ insights: AiStructuredInsights; model: string }> {
   const { geminiApiKey, geminiModel } = getServerEnv();
   if (!injectedClient && !geminiApiKey) {
@@ -180,7 +183,7 @@ export async function generateGroundedInsights(
   const rawText = await client.generateJson({
     model: geminiModel,
     systemInstruction: AIRAWARE_SYSTEM_INSTRUCTION,
-    prompt: buildInsightsPrompt(reading),
+    prompt: buildInsightsPrompt(reading, preferences),
     responseSchema: INSIGHTS_RESPONSE_SCHEMA,
   });
 
@@ -192,6 +195,10 @@ export async function answerAirQualityQuestion(
   question: string,
   reading: VerifiedReadingContext,
   injectedClient?: GeminiClient,
+  options?: {
+    preferences?: AiPreferenceContext;
+    history?: readonly AiConversationTurn[];
+  },
 ): Promise<{ response: AiAskResponse; model: string }> {
   const { geminiApiKey, geminiModel } = getServerEnv();
   if (!injectedClient && !geminiApiKey) {
@@ -204,7 +211,12 @@ export async function answerAirQualityQuestion(
   const rawText = await client.generateJson({
     model: geminiModel,
     systemInstruction: AIRAWARE_SYSTEM_INSTRUCTION,
-    prompt: buildAskPrompt(question, reading),
+    prompt: buildAskPrompt(
+      question,
+      reading,
+      options?.preferences,
+      options?.history,
+    ),
     responseSchema: ASK_RESPONSE_SCHEMA,
   });
 
