@@ -66,7 +66,7 @@ export const CPCB_BREAKPOINTS: Record<PollutantCode, readonly BreakpointBand[]> 
   ],
 };
 
-export const CPCB_STANDARD_LABEL = 'CPCB NAQI (0–500)';
+export const CPCB_STANDARD_LABEL = 'Indicative CPCB NAQI (0–500)';
 
 /**
  * Converts CO concentration from µg/m³ (returned by Open-Meteo) to mg/m³ (required by CPCB).

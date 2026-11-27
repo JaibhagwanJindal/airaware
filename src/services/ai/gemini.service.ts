@@ -39,7 +39,10 @@ export interface GeminiClient {
 }
 
 function createDefaultGeminiClient(apiKey: string): GeminiClient {
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: { apiVersion: 'v1beta' },
+  });
   return {
     async generateJson({ model, systemInstruction, prompt, responseSchema }) {
       const response = await ai.models.generateContent({
@@ -49,9 +52,10 @@ function createDefaultGeminiClient(apiKey: string): GeminiClient {
           systemInstruction,
           responseMimeType: 'application/json',
           responseSchema,
+          thinkingConfig: { thinkingBudget: 0 },
           maxOutputTokens: 1600,
           temperature: 0.2,
-          abortSignal: AbortSignal.timeout(18000),
+          abortSignal: AbortSignal.timeout(25000),
         },
       });
       return response.text ?? '';

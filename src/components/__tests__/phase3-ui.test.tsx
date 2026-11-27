@@ -135,7 +135,7 @@ describe('Phase 3 UI components & journeys', () => {
     expect(screen.getByText(/save alert for gurugram, india/i)).toBeInTheDocument();
   });
 
-  it('supports end-to-end dashboard navigation, demo mode switching, and modal flows', () => {
+  it('supports end-to-end single dashboard flow, demo mode toggle, and action checklist', () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -152,17 +152,20 @@ describe('Phase 3 UI components & journeys', () => {
       </QueryClientProvider>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Demo Mode' }));
-    expect(
-      screen.getByText('Environmental Intelligence · Explicit Demo Mode'),
-    ).toBeInTheDocument();
+    // Switch to Demo mode via clean header
+    fireEvent.click(screen.getByRole('button', { name: 'Demo' }));
+    expect(screen.getByText('DEMO DATA')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    expect(
-      screen.getByText(/sign in to customize preferences and aqi alerts/i),
-    ).toBeInTheDocument();
+    // Verify What Should I Do Right Now section exists
+    expect(screen.getByText('What Should I Do Right Now?')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /sign in \/ register/i }));
-    expect(screen.getByText('Sign in to AirAware')).toBeInTheDocument();
+    // Verify Ask AirAware section exists
+    expect(screen.getByText('Ask AirAware')).toBeInTheDocument();
+
+    // Mark an action as done
+    const markButtons = screen.getAllByRole('button', { name: 'Mark as done' });
+    expect(markButtons.length).toBeGreaterThan(0);
+    fireEvent.click(markButtons[0]);
+    expect(screen.getByText('Done today')).toBeInTheDocument();
   }, 15000);
 });

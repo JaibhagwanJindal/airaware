@@ -28,7 +28,7 @@ const BASE_RULE: AlertRuleRecord = {
   userId: 'user-1',
   locationId: 'loc-1',
   locationName: 'New Delhi, India',
-  aqiStandard: 'CPCB NAQI (0–500)',
+  aqiStandard: 'Indicative CPCB NAQI (0–500)',
   threshold: 200,
   frequency: '6h',
   enabled: true,
