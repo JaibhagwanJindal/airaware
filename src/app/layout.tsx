@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { DM_Sans, Manrope } from 'next/font/google';
 import type { ReactNode } from 'react';
+import { QueryProvider } from '@/components/providers/QueryProvider';
 import './globals.css';
 
 const dmSans = DM_Sans({
@@ -18,7 +19,7 @@ const manrope = Manrope({
 export const metadata: Metadata = {
   title: 'AirAware — Urban Air Quality Intelligence',
   description:
-    'An environmental intelligence companion helping families understand air quality and choose lower-emission daily routines.',
+    'An environmental intelligence companion helping families understand live air quality, historical trends, and practical lower-emission daily routines.',
 };
 
 export default function RootLayout({
@@ -27,7 +28,7 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${dmSans.variable} ${manrope.variable}`}>
       <body className="font-[var(--font-dm-sans),system-ui,sans-serif] antialiased">
-        {children}
+        <QueryProvider>{children}</QueryProvider>
       </body>
     </html>
   );

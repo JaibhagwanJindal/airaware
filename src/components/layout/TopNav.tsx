@@ -1,63 +1,88 @@
 'use client';
 
 import { useState } from 'react';
-import { Bell, Check, ChevronDown, MapPin, Menu, User } from 'lucide-react';
+import {
+  Bell,
+  Check,
+  ChevronDown,
+  LocateFixed,
+  MapPin,
+  Menu,
+  RefreshCw,
+  Search,
+  User,
+} from 'lucide-react';
+import { useLocationSearchQuery } from '@/hooks/useAirAwareData';
+import type { SelectedGeoLocation } from '@/hooks/useAirAwareData';
 import { cn } from '@/lib/utils';
-import type { DemoLocationSnapshot, NavSectionId } from '@/types/air-quality';
+import type { NavSectionId } from '@/types/air-quality';
 import { SIDEBAR_NAV_ITEMS } from './Sidebar';
+
+export const QUICK_LOCATIONS: readonly SelectedGeoLocation[] = [
+  { name: 'New Delhi, India', latitude: 28.6139, longitude: 77.209 },
+  { name: 'Gurugram, India', latitude: 28.4595, longitude: 77.0266 },
+  { name: 'Chandigarh, India', latitude: 30.7333, longitude: 76.7794 },
+  { name: 'Ambala, India', latitude: 30.3782, longitude: 76.7767 },
+  { name: 'Mumbai, India', latitude: 19.076, longitude: 72.8777 },
+  { name: 'Bengaluru, India', latitude: 12.9716, longitude: 77.5946 },
+] as const;
 
 interface TopNavProps {
   activeNav: NavSectionId;
-  locations: readonly DemoLocationSnapshot[];
-  selectedLocation: DemoLocationSnapshot;
-  customLocationLabel: string | null;
-  onSelectLocation: (locationId: string) => void;
-  onSetCustomLocation: (label: string) => void;
+  selectedLocation: SelectedGeoLocation;
+  onSelectLocation: (loc: SelectedGeoLocation) => void;
+  dataMode: 'live' | 'demo';
+  onChangeDataMode: (mode: 'live' | 'demo') => void;
+  onRefresh: () => void;
+  isRefreshing: boolean;
   onOpenMobileMenu: () => void;
   onNavigateSettings: () => void;
 }
 
-interface DemoNotice {
+interface NoticeItem {
   id: string;
   title: string;
   detail: string;
   unread: boolean;
 }
 
-const initialNotices: DemoNotice[] = [
-  {
-    id: 'n-1',
-    title: 'Phase 1 demo dataset active',
-    detail: 'Displayed AQI and pollutant values are illustrative samples, not live sensor feeds.',
-    unread: true,
-  },
-  {
-    id: 'n-2',
-    title: 'Live alerts arrive in Phase 2',
-    detail: 'Location-based AQI threshold notifications will connect after provider integration.',
-    unread: true,
-  },
-];
-
 export function TopNav({
   activeNav,
-  locations,
   selectedLocation,
-  customLocationLabel,
   onSelectLocation,
-  onSetCustomLocation,
+  dataMode,
+  onChangeDataMode,
+  onRefresh,
+  isRefreshing,
   onOpenMobileMenu,
   onNavigateSettings,
 }: TopNavProps) {
   const [locationOpen, setLocationOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [customQuery, setCustomQuery] = useState('');
-  const [notices, setNotices] = useState<DemoNotice[]>(initialNotices);
+  const [searchText, setSearchText] = useState('');
+  const [geoMessage, setGeoMessage] = useState<string | null>(null);
+  const [geoPending, setGeoPending] = useState(false);
+  const [notices, setNotices] = useState<NoticeItem[]>([
+    {
+      id: 'n-live',
+      title: 'Open-Meteo live & historical data active',
+      detail:
+        'Current readings and 7-day curves come from Open-Meteo (CAMS modelled estimates) normalized to CPCB NAQI.',
+      unread: true,
+    },
+    {
+      id: 'n-phase3',
+      title: 'Push alerts & profiles arrive in Phase 3',
+      detail:
+        'Saved multi-location alert thresholds and household accounts are reserved for Phase 3.',
+      unread: true,
+    },
+  ]);
 
+  const searchQuery = useLocationSearchQuery(searchText);
   const activeTitle =
     SIDEBAR_NAV_ITEMS.find((item) => item.id === activeNav)?.label ?? 'Overview';
-  const displayLocation = customLocationLabel ?? selectedLocation.name;
   const unreadCount = notices.filter((n) => n.unread).length;
 
   const closeAllPopovers = () => {
@@ -66,33 +91,99 @@ export function TopNav({
     setProfileOpen(false);
   };
 
-  const handleApplyCustom = () => {
-    const trimmed = customQuery.trim();
-    if (!trimmed) return;
-    onSetCustomLocation(trimmed);
-    setCustomQuery('');
-    setLocationOpen(false);
+  const handleUseMyLocation = () => {
+    setGeoMessage(null);
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGeoMessage('Geolocation is not supported in this browser.');
+      return;
+    }
+
+    setGeoPending(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setGeoPending(false);
+        const lat = Math.round(position.coords.latitude * 10000) / 10000;
+        const lon = Math.round(position.coords.longitude * 10000) / 10000;
+        onSelectLocation({
+          name: `My Location (${lat.toFixed(2)}, ${lon.toFixed(2)})`,
+          latitude: lat,
+          longitude: lon,
+        });
+        setLocationOpen(false);
+      },
+      (err) => {
+        setGeoPending(false);
+        if (err.code === err.PERMISSION_DENIED) {
+          setGeoMessage(
+            'Location permission was denied. Please search for a city manually.',
+          );
+        } else if (err.code === err.TIMEOUT) {
+          setGeoMessage(
+            'Location request timed out. Please try again or search manually.',
+          );
+        } else {
+          setGeoMessage(
+            'Unable to determine your location. Please pick a city manually.',
+          );
+        }
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 120_000 },
+    );
   };
 
   return (
-    <header className="sticky top-0 z-20 flex h-[68px] items-center justify-between border-b border-[#e6ece7] bg-white/95 px-4 backdrop-blur-xs sm:px-7">
-      <div className="flex items-center gap-3">
+    <header className="sticky top-0 z-20 flex h-[68px] items-center justify-between gap-3 border-b border-[#e6ece7] bg-white/95 px-4 backdrop-blur-xs sm:px-7">
+      <div className="flex min-w-0 items-center gap-3">
         <button
           type="button"
           onClick={onOpenMobileMenu}
           aria-label="Open navigation menu"
-          className="grid h-9 w-9 place-items-center rounded-lg border border-[#e6ece7] text-[#3a4b44] hover:bg-[#f4f7f4] lg:hidden"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[#e6ece7] text-[#3a4b44] hover:bg-[#f4f7f4] lg:hidden"
         >
           <Menu size={18} />
         </button>
-        <div className="flex items-center gap-2 text-[12.5px] text-[#8b9691]">
+        <div className="flex min-w-0 items-center gap-2 text-[12.5px] text-[#8b9691]">
           <span className="hidden sm:inline">Airspace</span>
           <span className="hidden text-[#c4ccc7] sm:inline">/</span>
-          <strong className="font-semibold text-[#233733]">{activeTitle}</strong>
+          <strong className="truncate font-semibold text-[#233733]">
+            {activeTitle}
+          </strong>
         </div>
       </div>
 
-      <div className="flex items-center gap-2.5 sm:gap-3.5">
+      <div className="flex items-center gap-2 sm:gap-3">
+        {/* Live / Demo explicit mode toggle */}
+        <div
+          role="group"
+          aria-label="Data source mode"
+          className="hidden rounded-xl border border-[#e3eae5] bg-[#f7faf8] p-0.5 text-[11px] md:flex"
+        >
+          <button
+            type="button"
+            onClick={() => onChangeDataMode('live')}
+            className={cn(
+              'rounded-lg px-2.5 py-1 font-semibold transition-colors',
+              dataMode === 'live'
+                ? 'bg-[#205d49] text-white'
+                : 'text-[#64746e] hover:text-[#1d302e]',
+            )}
+          >
+            Live Data
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeDataMode('demo')}
+            className={cn(
+              'rounded-lg px-2.5 py-1 font-semibold transition-colors',
+              dataMode === 'demo'
+                ? 'bg-[#b7663c] text-white'
+                : 'text-[#64746e] hover:text-[#1d302e]',
+            )}
+          >
+            Demo Mode
+          </button>
+        </div>
+
         {/* Location selector */}
         <div className="relative">
           <button
@@ -104,89 +195,148 @@ export function TopNav({
               closeAllPopovers();
               setLocationOpen(next);
             }}
-            className="flex max-w-[200px] items-center gap-2 rounded-xl border border-[#e3eae5] bg-white px-3 py-2 text-[12px] font-medium text-[#34463f] transition-colors hover:border-[#cddad1] hover:bg-[#f8fbf9] sm:max-w-none"
+            className="flex max-w-[185px] items-center gap-2 rounded-xl border border-[#e3eae5] bg-white px-3 py-2 text-[12px] font-medium text-[#34463f] transition-colors hover:border-[#cddad1] hover:bg-[#f8fbf9] sm:max-w-[240px]"
           >
             <MapPin size={14} className="shrink-0 text-[#2e765d]" />
-            <span className="truncate">{displayLocation}</span>
+            <span className="truncate">{selectedLocation.name}</span>
             <ChevronDown size={14} className="shrink-0 text-[#86928c]" />
           </button>
 
           {locationOpen && (
             <div
               role="dialog"
-              aria-label="Select demo location"
-              className="absolute right-0 top-12 z-40 w-[290px] rounded-2xl border border-[#e3eae5] bg-white p-4 shadow-lg"
+              aria-label="Search or select location"
+              className="absolute right-0 top-12 z-40 w-[320px] rounded-2xl border border-[#e3eae5] bg-white p-4 shadow-xl"
             >
-              <div className="mb-2 flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#6e7d77]">
-                  Demo Locations
+                  Location Intelligence
                 </span>
-                <span className="rounded-md bg-[#fff4ec] px-1.5 py-0.5 text-[9.5px] font-bold text-[#b8673d]">
-                  SAMPLE DATA
-                </span>
+                <button
+                  type="button"
+                  onClick={handleUseMyLocation}
+                  disabled={geoPending}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#eaf4ee] px-2.5 py-1 text-[11px] font-semibold text-[#205d49] hover:bg-[#dcece2] disabled:opacity-60"
+                >
+                  <LocateFixed size={12} />
+                  <span>{geoPending ? 'Locating…' : 'Use My Location'}</span>
+                </button>
               </div>
 
-              <div className="space-y-1">
-                {locations.map((loc) => {
-                  const isSelected = !customLocationLabel && loc.id === selectedLocation.id;
-                  return (
+              {geoMessage && (
+                <p className="mt-2 rounded-lg border border-[#f3d4c2] bg-[#fff5ef] px-2.5 py-1.5 text-[11px] text-[#9b4f28]">
+                  {geoMessage}
+                </p>
+              )}
+
+              <div className="relative mt-3">
+                <Search
+                  size={14}
+                  className="pointer-events-none absolute left-2.5 top-2.5 text-[#84918c]"
+                />
+                <input
+                  value={searchText}
+                  onChange={(e) => setSearchText(e.target.value)}
+                  placeholder="Search city (e.g. Gurugram, Chandigarh)…"
+                  aria-label="Search city"
+                  className="w-full rounded-xl border border-[#dce6de] py-2 pl-8 pr-3 text-[12px] text-[#1d302e] outline-none focus:border-[#2e765d]"
+                />
+              </div>
+
+              {searchText.trim().length >= 2 && (
+                <div className="mt-2 max-h-[170px] space-y-1 overflow-y-auto rounded-xl border border-[#edf2ee] bg-[#fafcfa] p-1.5">
+                  {searchQuery.isLoading && (
+                    <div className="px-2 py-2 text-[11.5px] text-[#7b8985]">
+                      Searching GeoNames…
+                    </div>
+                  )}
+                  {searchQuery.isError && (
+                    <div className="px-2 py-2 text-[11.5px] text-[#a73a2f]">
+                      Location search failed. Try a preset below.
+                    </div>
+                  )}
+                  {searchQuery.data &&
+                    searchQuery.data.results.length === 0 && (
+                      <div className="px-2 py-2 text-[11.5px] text-[#7b8985]">
+                        No matching cities found.
+                      </div>
+                    )}
+                  {searchQuery.data?.results.map((item) => (
                     <button
-                      key={loc.id}
+                      key={item.id}
                       type="button"
                       onClick={() => {
-                        onSelectLocation(loc.id);
+                        onSelectLocation({
+                          name: item.displayName,
+                          latitude: item.latitude,
+                          longitude: item.longitude,
+                        });
+                        setSearchText('');
                         setLocationOpen(false);
                       }}
-                      className={cn(
-                        'flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[12px] transition-colors',
-                        isSelected
-                          ? 'bg-[#eaf4ee] font-semibold text-[#1d5643]'
-                          : 'text-[#42524c] hover:bg-[#f5f8f5]',
-                      )}
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[12px] text-[#233733] hover:bg-[#eaf4ee]"
                     >
-                      <span className="truncate pr-2">{loc.name}</span>
-                      <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-[#7c8a84]">
-                        <span>AQI {loc.aqi}</span>
-                        {isSelected && <Check size={13} className="text-[#205d49]" />}
+                      <span className="truncate pr-2">{item.displayName}</span>
+                      <span className="shrink-0 text-[10px] text-[#7c8a84]">
+                        {item.latitude.toFixed(2)}, {item.longitude.toFixed(2)}
                       </span>
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
+              )}
+
+              <div className="mt-3">
+                <div className="mb-1.5 text-[10.5px] font-semibold text-[#7b8985]">
+                  Quick cities
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {QUICK_LOCATIONS.map((city) => {
+                    const active =
+                      Math.abs(city.latitude - selectedLocation.latitude) < 0.01 &&
+                      Math.abs(city.longitude - selectedLocation.longitude) < 0.01;
+                    return (
+                      <button
+                        key={city.name}
+                        type="button"
+                        onClick={() => {
+                          onSelectLocation(city);
+                          setLocationOpen(false);
+                        }}
+                        className={cn(
+                          'flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-left text-[11.5px] transition-colors',
+                          active
+                            ? 'border-[#205d49] bg-[#eaf4ee] font-semibold text-[#1d5643]'
+                            : 'border-[#e8eeea] bg-white text-[#42524c] hover:bg-[#f7faf8]',
+                        )}
+                      >
+                        <span className="truncate">{city.name.split(',')[0]}</span>
+                        {active && <Check size={12} className="shrink-0 text-[#205d49]" />}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              <div className="mt-3 border-t border-[#edf2ee] pt-3">
-                <label
-                  htmlFor="custom-demo-location"
-                  className="block text-[11px] font-semibold text-[#42524c]"
-                >
-                  Preview custom label
-                </label>
-                <div className="mt-1.5 flex gap-1.5">
-                  <input
-                    id="custom-demo-location"
-                    value={customQuery}
-                    onChange={(e) => setCustomQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleApplyCustom();
-                    }}
-                    placeholder="e.g. Chicago, IL"
-                    className="min-w-0 flex-1 rounded-lg border border-[#dde6df] px-2.5 py-1.5 text-[12px] text-[#1d302e] outline-none focus:border-[#2e765d]"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleApplyCustom}
-                    className="rounded-lg bg-[#205d49] px-3 py-1.5 text-[11.5px] font-semibold text-white hover:bg-[#194a3a]"
-                  >
-                    Apply
-                  </button>
-                </div>
-                <p className="mt-1.5 text-[10px] text-[#84918c]">
-                  Custom label keeps sample demo metrics until live geocoding is added in Phase 2.
-                </p>
-              </div>
+              <p className="mt-3 text-[10px] text-[#84918c]">
+                Geocoding powered by Open-Meteo &amp; GeoNames.
+              </p>
             </div>
           )}
         </div>
+
+        {/* Manual refresh */}
+        {dataMode === 'live' && (
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={isRefreshing}
+            aria-label="Refresh air quality readings"
+            title="Refresh live readings"
+            className="grid h-9 w-9 place-items-center rounded-xl border border-[#e3eae5] text-[#42534c] transition-colors hover:bg-[#f7faf8] disabled:opacity-50"
+          >
+            <RefreshCw size={15} className={isRefreshing ? 'animate-spin' : ''} />
+          </button>
+        )}
 
         {/* Notifications */}
         <div className="relative">
@@ -213,15 +363,19 @@ export function TopNav({
           {notificationsOpen && (
             <div
               role="dialog"
-              aria-label="Demo notifications"
+              aria-label="Notifications"
               className="absolute right-0 top-12 z-40 w-[300px] rounded-2xl border border-[#e3eae5] bg-white p-4 shadow-lg"
             >
               <div className="mb-2.5 flex items-center justify-between">
-                <span className="text-[12px] font-bold text-[#1d302e]">Notifications</span>
+                <span className="text-[12px] font-bold text-[#1d302e]">
+                  Notifications
+                </span>
                 <button
                   type="button"
                   onClick={() =>
-                    setNotices((prev) => prev.map((item) => ({ ...item, unread: false })))
+                    setNotices((prev) =>
+                      prev.map((item) => ({ ...item, unread: false })),
+                    )
                   }
                   className="text-[11px] font-semibold text-[#2e765d] hover:underline"
                 >
@@ -272,20 +426,23 @@ export function TopNav({
             <div
               role="dialog"
               aria-label="Profile menu"
-              className="absolute right-0 top-12 z-40 w-[250px] rounded-2xl border border-[#e3eae5] bg-white p-4 shadow-lg"
+              className="absolute right-0 top-12 z-40 w-[260px] rounded-2xl border border-[#e3eae5] bg-white p-4 shadow-lg"
             >
               <div className="flex items-center gap-2.5 border-b border-[#edf1ee] pb-3">
                 <div className="grid h-9 w-9 place-items-center rounded-full bg-[#dcebe1] text-[13px] font-bold text-[#205d49]">
-                  J
+                  A
                 </div>
                 <div>
-                  <div className="text-[12.5px] font-bold text-[#1d302e]">Demo Household</div>
-                  <div className="text-[11px] text-[#7c8a84]">Local Phase 1 preview</div>
+                  <div className="text-[12.5px] font-bold text-[#1d302e]">
+                    AirAware Workspace
+                  </div>
+                  <div className="text-[11px] text-[#7c8a84]">
+                    Phase 2 · Live Intelligence
+                  </div>
                 </div>
               </div>
               <p className="mt-2.5 text-[11px] leading-relaxed text-[#6b7a74]">
-                Saved family profiles, asthma/sensitivity preferences, and Supabase sync arrive in
-                Phase 2.
+                User accounts and saved family health profiles are planned for Phase 3.
               </p>
               <button
                 type="button"
@@ -295,7 +452,7 @@ export function TopNav({
                 }}
                 className="mt-3 w-full rounded-xl bg-[#eaf4ee] px-3 py-2 text-[12px] font-semibold text-[#205d49] hover:bg-[#dcece2]"
               >
-                View Phase 1 Settings
+                Check Integration Status
               </button>
             </div>
           )}

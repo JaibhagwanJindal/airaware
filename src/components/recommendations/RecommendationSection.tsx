@@ -20,6 +20,7 @@ import type {
 
 interface RecommendationSectionProps {
   items: readonly RecommendationItem[];
+  sourceBadge?: string;
 }
 
 const priorityClasses: Record<PriorityLevel, string> = {
@@ -41,7 +42,10 @@ function CategoryIcon({ category }: { category: RecommendationCategory }) {
   }
 }
 
-export function RecommendationSection({ items }: RecommendationSectionProps) {
+export function RecommendationSection({
+  items,
+  sourceBadge = 'Sample Routine Guidance',
+}: RecommendationSectionProps) {
   const [selectedCategory, setSelectedCategory] = useState<
     'All' | RecommendationCategory
   >('All');
@@ -64,7 +68,7 @@ export function RecommendationSection({ items }: RecommendationSectionProps) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-[#7c8a84]">
-            Personalized Recommendations (Demo)
+            Personalized Recommendations · {sourceBadge}
           </span>
           <h2
             id="recommendations-heading"
@@ -73,7 +77,7 @@ export function RecommendationSection({ items }: RecommendationSectionProps) {
             Practical everyday adjustments
           </h2>
           <p className="mt-0.5 text-[12px] text-[#7b8985]">
-            Sample guidance tailored by routine category — informational only, not medical advice.
+            Informational guidance tailored by routine category — not medical advice.
           </p>
         </div>
       </div>

@@ -1,15 +1,18 @@
 import { ArrowRight, Sparkles } from 'lucide-react';
-import type { AiDemoInsight } from '@/types/air-quality';
 
 interface AiInsightCardProps {
-  insight: AiDemoInsight;
-  locationName: string;
+  badgeLabel: string;
+  summaryText: string;
+  buttonLabel?: string;
+  isLoading?: boolean;
   onExplore: () => void;
 }
 
 export function AiInsightCard({
-  insight,
-  locationName,
+  badgeLabel,
+  summaryText,
+  buttonLabel = 'Explore AI Insights',
+  isLoading = false,
   onExplore,
 }: AiInsightCardProps) {
   return (
@@ -30,12 +33,16 @@ export function AiInsightCard({
               AI-Powered Air Quality Insight
             </h2>
             <span className="rounded-md bg-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#2e765d] ring-1 ring-[#dceae0]">
-              Example Demo Insight · {locationName}
+              {badgeLabel}
             </span>
           </div>
-          <p className="mt-1.5 max-w-3xl text-[12.5px] leading-relaxed text-[#4b5c55]">
-            {insight.summary}
-          </p>
+          {isLoading ? (
+            <div className="mt-2 h-4 w-72 animate-pulse rounded bg-[#ddebe1]" />
+          ) : (
+            <p className="mt-1.5 max-w-3xl text-[12.5px] leading-relaxed text-[#4b5c55]">
+              {summaryText}
+            </p>
+          )}
         </div>
       </div>
 
@@ -44,7 +51,7 @@ export function AiInsightCard({
         onClick={onExplore}
         className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#205d49] px-4 py-2.5 text-[12.5px] font-semibold text-white transition-colors hover:bg-[#184838]"
       >
-        <span>Explore AI Insights</span>
+        <span>{buttonLabel}</span>
         <ArrowRight size={15} />
       </button>
     </section>

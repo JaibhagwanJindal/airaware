@@ -14,3 +14,8 @@ body {
   background-color: var(--paper);
   color: var(--ink);
 }
+
+.leaflet-container {
+  z-index: 1;
+  font-family: var(--font-dm-sans), system-ui, sans-serif;
+}

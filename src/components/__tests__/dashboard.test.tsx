@@ -81,14 +81,18 @@ describe('RecommendationSection component', () => {
 });
 
 describe('PollutantGrid and AiInsightCard components', () => {
-  it('renders all 6 pollutant cards with units', () => {
-    const sample = demoLocations[0];
-    render(<PollutantGrid pollutants={sample.pollutants} />);
+  it('renders all 6 pollutant cards and labels missing readings as Not available', () => {
+    const sample = demoLocations[0].pollutants.map((p, idx) =>
+      idx === 3
+        ? { ...p, value: null, status: 'Unavailable' as const }
+        : p,
+    );
+    render(<PollutantGrid pollutants={sample} />);
 
-    for (const pollutant of sample.pollutants) {
+    for (const pollutant of sample) {
       expect(screen.getByText(pollutant.code)).toBeInTheDocument();
-      expect(screen.getByText(pollutant.contextLabel)).toBeInTheDocument();
     }
+    expect(screen.getByText('Not available')).toBeInTheDocument();
   });
 
   it('triggers Explore AI Insights callback when clicked', () => {
@@ -96,8 +100,8 @@ describe('PollutantGrid and AiInsightCard components', () => {
     const sample = demoLocations[0];
     render(
       <AiInsightCard
-        insight={sample.aiInsight}
-        locationName={sample.name}
+        badgeLabel={`Demo · ${sample.name}`}
+        summaryText={sample.aiInsight.summary}
         onExplore={onExplore}
       />,
     );
