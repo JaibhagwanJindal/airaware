@@ -9,6 +9,7 @@ import {
   Home,
   Wind,
 } from 'lucide-react';
+import { readLocalJson, writeLocalJson } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 import type { AqiCategory } from '@/types/air-quality';
 
@@ -30,19 +31,11 @@ export function WhatShouldIDoGrid({ aqi, aqiCategory }: WhatShouldIDoGridProps) 
   const [completedIds, setCompletedIds] = useState<string[]>([]);
 
   useEffect(() => {
-    try {
-      if (typeof window === 'undefined' || !window.localStorage?.getItem) return;
-      const key = `airaware:checklist:${new Date().toISOString().slice(0, 10)}`;
-      const saved = window.localStorage.getItem(key);
-      if (saved) {
-        const parsed: unknown = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          setCompletedIds(parsed.filter((v): v is string => typeof v === 'string'));
-        }
-      }
-    } catch {
-      // Ignore storage errors
-    }
+    const key = `airaware:checklist:${new Date().toISOString().slice(0, 10)}`;
+    const saved = readLocalJson<string[]>(key, (val): val is string[] =>
+      Array.isArray(val) && val.every((v) => typeof v === 'string'),
+    );
+    if (saved) setCompletedIds(saved);
   }, []);
 
   const isSevere = aqiCategory === 'Severe' || (aqi !== null && aqi > 400);
@@ -105,14 +98,8 @@ export function WhatShouldIDoGrid({ aqi, aqiCategory }: WhatShouldIDoGridProps) 
       const next = prev.includes(id)
         ? prev.filter((item) => item !== id)
         : [...prev, id];
-      try {
-        if (typeof window !== 'undefined' && window.localStorage?.setItem) {
-          const key = `airaware:checklist:${new Date().toISOString().slice(0, 10)}`;
-          window.localStorage.setItem(key, JSON.stringify(next));
-        }
-      } catch {
-        // Ignore storage errors
-      }
+      const key = `airaware:checklist:${new Date().toISOString().slice(0, 10)}`;
+      writeLocalJson(key, next);
       return next;
     });
   };
@@ -207,6 +194,7 @@ export function WhatShouldIDoGrid({ aqi, aqiCategory }: WhatShouldIDoGridProps) 
 
               <button
                 type="button"
+                aria-pressed={isDone}
                 onClick={() => toggleAction(item.id)}
                 className={cn(
                   'mt-3.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border py-1.5 text-[11.5px] font-semibold transition-colors',

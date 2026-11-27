@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -45,8 +45,30 @@ export function AppHeader({
   const [submittedSearch, setSubmittedSearch] = useState('');
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
   const [geoPending, setGeoPending] = useState(false);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
 
   const searchQuery = useLocationSearchQuery(submittedSearch);
+
+  useEffect(() => {
+    if (!locationOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLocationOpen(false);
+    };
+    const handlePointerDown = (e: MouseEvent) => {
+      if (
+        popoverRef.current &&
+        !popoverRef.current.contains(e.target as Node)
+      ) {
+        setLocationOpen(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [locationOpen]);
 
   const handleUseMyLocation = () => {
     setGeoMessage(null);
@@ -106,10 +128,12 @@ export function AppHeader({
         {/* Center / Right controls */}
         <div className="flex items-center gap-2 sm:gap-3">
           {/* Location Selector */}
-          <div className="relative">
+          <div className="relative" ref={popoverRef}>
             <button
               type="button"
               onClick={() => setLocationOpen((o) => !o)}
+              aria-expanded={locationOpen}
+              aria-haspopup="dialog"
               aria-label={`Selected location: ${selectedLocation.name}`}
               className="flex items-center gap-2 rounded-xl border border-[#d6e3da] bg-[#f8faf9] px-3 py-1.5 text-[12.5px] font-semibold text-[#1d302e] transition-colors hover:border-[#205d49]/60 hover:bg-white"
             >
@@ -161,6 +185,7 @@ export function AppHeader({
                       value={searchText}
                       onChange={(e) => setSearchText(e.target.value)}
                       placeholder="Search city & press Enter..."
+                      aria-label="Search city"
                       className="w-full rounded-lg border border-[#d7e4dc] bg-[#fafcfb] py-1.5 pr-2.5 pl-8 text-[12px] text-[#1d302e] placeholder:text-[#8b9c94] focus:border-[#205d49] focus:outline-hidden"
                     />
                   </div>
@@ -231,9 +256,14 @@ export function AppHeader({
           </div>
 
           {/* Live / Demo Mode switcher */}
-          <div className="flex rounded-xl border border-[#dce6df] bg-[#f5f8f6] p-0.5 text-[11px] font-semibold">
+          <div
+            role="group"
+            aria-label="Data source mode"
+            className="flex rounded-xl border border-[#dce6df] bg-[#f5f8f6] p-0.5 text-[11px] font-semibold"
+          >
             <button
               type="button"
+              aria-pressed={dataMode === 'live'}
               onClick={() => onChangeDataMode('live')}
               className={cn(
                 'rounded-lg px-2.5 py-1 transition-colors',
@@ -246,6 +276,7 @@ export function AppHeader({
             </button>
             <button
               type="button"
+              aria-pressed={dataMode === 'demo'}
               onClick={() => onChangeDataMode('demo')}
               className={cn(
                 'rounded-lg px-2.5 py-1 transition-colors',

@@ -529,22 +529,20 @@ export function SettingsView({
             <button
               type="button"
               onClick={() => onChangeDataMode('live')}
-              className={`rounded-xl px-3.5 py-2 text-[12px] font-semibold ${
-                dataMode === 'live'
-                  ? 'bg-[#205d49] text-white'
-                  : 'border border-[#e2eae4] bg-white text-[#485952]'
-              }`}
+              className={`rounded-xl px-3.5 py-2 text-[12px] font-semibold ${dataMode === 'live'
+                ? 'bg-[#205d49] text-white'
+                : 'border border-[#e2eae4] bg-white text-[#485952]'
+                }`}
             >
               Live Provider Mode
             </button>
             <button
               type="button"
               onClick={() => onChangeDataMode('demo')}
-              className={`rounded-xl px-3.5 py-2 text-[12px] font-semibold ${
-                dataMode === 'demo'
-                  ? 'bg-[#b7663c] text-white'
-                  : 'border border-[#e2eae4] bg-white text-[#485952]'
-              }`}
+              className={`rounded-xl px-3.5 py-2 text-[12px] font-semibold ${dataMode === 'demo'
+                ? 'bg-[#b7663c] text-white'
+                : 'border border-[#e2eae4] bg-white text-[#485952]'
+                }`}
             >
               Demo Mode
             </button>
@@ -567,11 +565,10 @@ export function SettingsView({
                   </h3>
                 </div>
                 <span
-                  className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
-                    active
-                      ? 'bg-[#eaf5ee] text-[#1f7a5a]'
-                      : 'bg-[#fff4ec] text-[#b7663c]'
-                  }`}
+                  className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${active
+                    ? 'bg-[#eaf5ee] text-[#1f7a5a]'
+                    : 'bg-[#fff4ec] text-[#b7663c]'
+                    }`}
                 >
                   {badge}
                 </span>

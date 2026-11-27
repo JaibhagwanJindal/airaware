@@ -8,9 +8,12 @@ import {
   MapPin,
   RefreshCw,
 } from 'lucide-react';
-import { AqiOverviewCard, type AqiOverviewProps } from '@/components/dashboard/AqiOverviewCard';
 import { AqiTrendChart } from '@/components/charts/AqiTrendChart';
 import { HistoricalTrendPanel } from '@/components/charts/HistoricalTrendPanel';
+import {
+  AqiOverviewCard,
+  type AqiOverviewProps,
+} from '@/components/dashboard/AqiOverviewCard';
 import { InlineAskAi } from '@/components/dashboard/InlineAskAi';
 import { PollutantGrid } from '@/components/dashboard/PollutantGrid';
 import { WhatShouldIDoGrid } from '@/components/dashboard/WhatShouldIDoGrid';
@@ -27,7 +30,13 @@ import {
   useNearbyStationsQuery,
   type SelectedGeoLocation,
 } from '@/hooks/useAirAwareData';
-import { getAqiCategoryMeta } from '@/lib/aqi-utils';
+import {
+  buildDemoVerifiedContext,
+  buildOverviewProps,
+} from '@/lib/dashboard-helpers';
+import { readLocalJson, writeLocalJson } from '@/lib/storage';
+import type { VerifiedReadingContext } from '@/services/ai/ai-prompts';
+import type { NormalizedPollutant } from '@/services/air-quality/air-quality.types';
 import type {
   ChecklistAction,
   CommunityInitiative,
@@ -36,10 +45,6 @@ import type {
   PollutantReading,
   RecommendationItem,
 } from '@/types/air-quality';
-import type {
-  NormalizedPollutant,
-} from '@/services/air-quality/air-quality.types';
-import type { VerifiedReadingContext } from '@/services/ai/ai-prompts';
 
 export interface AirAwareDashboardProps {
   locations?: readonly DemoLocationSnapshot[];
@@ -47,6 +52,21 @@ export interface AirAwareDashboardProps {
   checklistActions?: readonly ChecklistAction[];
   initiatives?: readonly CommunityInitiative[];
   educationNotes?: readonly EducationNote[];
+}
+
+const LOCATION_STORAGE_KEY = 'airaware:selected-location';
+
+function isValidGeoLocation(value: unknown): value is SelectedGeoLocation {
+  return Boolean(
+    value &&
+      typeof value === 'object' &&
+      'name' in value &&
+      'latitude' in value &&
+      'longitude' in value &&
+      typeof (value as SelectedGeoLocation).name === 'string' &&
+      typeof (value as SelectedGeoLocation).latitude === 'number' &&
+      typeof (value as SelectedGeoLocation).longitude === 'number',
+  );
 }
 
 export function AirAwareDashboard({
@@ -58,42 +78,19 @@ export function AirAwareDashboard({
   );
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [showMap, setShowMap] = useState(false);
-  const [liveAiExplanation, setLiveAiExplanation] = useState<string | null>(null);
+  const [liveAiExplanation, setLiveAiExplanation] = useState<string | null>(
+    null,
+  );
 
   useEffect(() => {
-    try {
-      if (typeof window === 'undefined' || !window.localStorage?.getItem) return;
-      const saved = window.localStorage.getItem('airaware:selected-location');
-      if (saved) {
-        const parsed: unknown = JSON.parse(saved);
-        if (
-          parsed &&
-          typeof parsed === 'object' &&
-          'name' in parsed &&
-          'latitude' in parsed &&
-          'longitude' in parsed &&
-          typeof (parsed as SelectedGeoLocation).name === 'string' &&
-          typeof (parsed as SelectedGeoLocation).latitude === 'number' &&
-          typeof (parsed as SelectedGeoLocation).longitude === 'number'
-        ) {
-          setSelectedGeo(parsed as SelectedGeoLocation);
-        }
-      }
-    } catch {
-      // Ignore storage errors
-    }
+    const saved = readLocalJson(LOCATION_STORAGE_KEY, isValidGeoLocation);
+    if (saved) setSelectedGeo(saved);
   }, []);
 
   const handleSelectGeo = (loc: SelectedGeoLocation) => {
     setSelectedGeo(loc);
     setLiveAiExplanation(null);
-    try {
-      if (typeof window !== 'undefined' && window.localStorage?.setItem) {
-        window.localStorage.setItem('airaware:selected-location', JSON.stringify(loc));
-      }
-    } catch {
-      // Ignore storage errors
-    }
+    writeLocalJson(LOCATION_STORAGE_KEY, loc);
   };
 
   const isLive = dataMode === 'live';
@@ -134,7 +131,6 @@ export function AirAwareDashboard({
     return buildVerifiedReadingContext(liveReading, historyQuery.data);
   }, [liveReading, historyQuery.data]);
 
-  // Generate / refresh AI explanation on demand
   const handleRefreshAi = () => {
     if (!verifiedContext) return;
     generateInsightsMutation.mutate(
@@ -150,7 +146,6 @@ export function AirAwareDashboard({
     );
   };
 
-  // Inline ask handler
   const handleAsk = async (question: string) => {
     if (isLive && !verifiedContext) {
       throw new Error(
@@ -158,32 +153,8 @@ export function AirAwareDashboard({
       );
     }
 
-    const fallbackPollutants = demoSnapshot
-      ? demoSnapshot.pollutants.map((p: PollutantReading) => ({
-          code: p.code,
-          name: p.name,
-          value: p.value,
-          unit: p.unit,
-          status: p.status,
-        }))
-      : [];
-
-    const contextToUse: VerifiedReadingContext =
-      verifiedContext ?? {
-        locationName: demoSnapshot?.name ?? selectedGeo.name,
-        latitude: selectedGeo.latitude,
-        longitude: selectedGeo.longitude,
-        aqi: demoSnapshot?.aqi ?? 286,
-        aqiCategory: getAqiCategoryMeta(demoSnapshot?.aqi ?? 286).category,
-        aqiStandard: 'CPCB NAQI (0–500)',
-        prominentPollutant: 'PM2.5',
-        pollutants: fallbackPollutants,
-        measuredAt: new Date().toISOString(),
-        fetchedAt: new Date().toISOString(),
-        provider: 'demo',
-        sourceType: 'modelled',
-        limitations: ['Demo mode simulation'],
-      };
+    const contextToUse =
+      verifiedContext ?? buildDemoVerifiedContext(selectedGeo, demoSnapshot);
 
     const res = await askAiMutation.mutateAsync({
       question,
@@ -198,81 +169,43 @@ export function AirAwareDashboard({
     };
   };
 
-  // Prepare overview card props
-  const overviewProps: AqiOverviewProps = useMemo(() => {
-    if (!isLive) {
-      return {
-        locationName: demoSnapshot?.name ?? selectedGeo.name,
-        aqi: demoSnapshot?.aqi ?? 286,
-        aqiCategory: getAqiCategoryMeta(demoSnapshot?.aqi ?? 286).category,
-        aqiScale: demoSnapshot?.aqiScale ?? 'CPCB NAQI (0–500)',
-        headline: demoSnapshot?.headline ?? 'Elevated winter smog scenario',
-        description:
-          demoSnapshot?.description ??
-          'Particulate concentrations elevated during morning and evening hours.',
-        sourceLabel: 'Demo Simulation Dataset',
-        sourceBadgeText: 'DEMO DATA',
-        sourceBadgeTone: 'demo',
-        timestampLabel: demoSnapshot?.updatedLabel ?? 'Demonstration scenario',
-        limitations: [
-          'Explicit Demo Mode — Switch to Live Data in the header for Open-Meteo observations.',
-        ],
-        isLoading: false,
-      };
-    }
-
-    if (currentQuery.isLoading || !liveReading) {
-      return {
-        locationName: selectedGeo.name,
-        aqi: null,
-        aqiCategory: null,
-        aqiScale: 'CPCB NAQI (0–500)',
-        headline: currentQuery.isError
-          ? 'Live air-quality provider unavailable'
-          : 'Connecting to live air sensors…',
-        description: currentQuery.isError
-          ? currentQuery.error.message
-          : 'Retrieving fresh atmospheric composition from Open-Meteo CAMS.',
-        sourceLabel: 'Open-Meteo CAMS',
-        sourceBadgeText: currentQuery.isError ? 'UNAVAILABLE' : 'LOADING',
-        sourceBadgeTone: currentQuery.isError ? 'stale' : 'modelled',
-        timestampLabel: 'Contacting data server…',
+  const overviewProps: AqiOverviewProps = useMemo(
+    () =>
+      buildOverviewProps({
+        isLive,
+        selectedGeo,
+        demoSnapshot,
+        liveReading,
         isLoading: currentQuery.isLoading,
-      };
-    }
+        isError: currentQuery.isError,
+        errorMessage: currentQuery.error?.message,
+      }),
+    [
+      isLive,
+      selectedGeo,
+      demoSnapshot,
+      liveReading,
+      currentQuery.isLoading,
+      currentQuery.isError,
+      currentQuery.error?.message,
+    ],
+  );
 
-    return {
-      locationName: liveReading.locationName,
-      aqi: liveReading.aqi,
-      aqiCategory: liveReading.aqiCategory,
-      aqiScale: `${liveReading.aqiStandard} (0–500)`,
-      prominentPollutant: liveReading.prominentPollutant,
-      headline: `${liveReading.aqiCategory} Air Quality in ${liveReading.locationName}`,
-      description: `Primary pollutant is ${liveReading.prominentPollutant ?? 'PM2.5'} with an index value of ${liveReading.aqi}. Calculated under official Indian CPCB National Air Quality Index rules.`,
-      sourceLabel: 'Open-Meteo Air Quality (Copernicus CAMS)',
-      sourceBadgeText:
-        liveReading.sourceType === 'station'
-          ? 'LIVE SENSOR'
-          : 'CAMS MODELLED',
-      sourceBadgeTone:
-        liveReading.sourceType === 'station' ? 'live' : 'modelled',
-      timestampLabel: `Updated ${new Date(liveReading.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
-      limitations: liveReading.dataQuality.limitations,
-      isLoading: false,
-    };
-  }, [isLive, currentQuery.isLoading, currentQuery.isError, currentQuery.error, liveReading, demoSnapshot, selectedGeo.name]);
-
-  // Active pollutants
-  const activePollutants: readonly (PollutantReading | NormalizedPollutant)[] = useMemo(() => {
-    if (isLive && liveReading) {
-      return liveReading.pollutants;
-    }
-    return demoSnapshot?.pollutants ?? [];
-  }, [isLive, liveReading, demoSnapshot]);
+  const activePollutants: readonly (PollutantReading | NormalizedPollutant)[] =
+    useMemo(() => {
+      if (isLive && liveReading) return liveReading.pollutants;
+      return demoSnapshot?.pollutants ?? [];
+    }, [isLive, liveReading, demoSnapshot]);
 
   return (
     <div className="min-h-screen bg-[#f8faf9] text-[#1d302e]">
-      {/* 1. COMPACT APPLICATION HEADER (NO BLOATED SIDEBAR) */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-[#205d49] focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-white"
+      >
+        Skip to main content
+      </a>
+
       <AppHeader
         selectedLocation={selectedGeo}
         onSelectLocation={handleSelectGeo}
@@ -285,9 +218,10 @@ export function AirAwareDashboard({
         isRefreshing={currentQuery.isFetching}
       />
 
-      {/* 2. MAIN FOCUSED SINGLE DASHBOARD */}
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 space-y-6">
-        {/* Error notification banner if live provider failed */}
+      <main
+        id="main-content"
+        className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6"
+      >
         {isLive && currentQuery.isError && (
           <div
             role="alert"
@@ -325,7 +259,6 @@ export function AirAwareDashboard({
           </div>
         )}
 
-        {/* SECTION 1: LOCATION & CURRENT AQI HERO + SECTION 2: WHAT THIS MEANS */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.15fr_0.85fr]">
           <AqiOverviewCard {...overviewProps} />
 
@@ -337,11 +270,12 @@ export function AirAwareDashboard({
               locationName={selectedGeo.name}
               aiExplanation={liveAiExplanation}
               isLoadingAi={generateInsightsMutation.isPending}
-              onRefreshAi={isLive && verifiedContext ? handleRefreshAi : undefined}
+              onRefreshAi={
+                isLive && verifiedContext ? handleRefreshAi : undefined
+              }
               isLive={isLive}
             />
 
-            {/* Small 24-hour Trend Preview */}
             <div className="rounded-2xl border border-[#e2ede6] bg-white p-4 shadow-2xs">
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#6b7d75]">
                 24-Hour Pollution Trend (CPCB Scale)
@@ -360,7 +294,10 @@ export function AirAwareDashboard({
                 ) : (
                   <AqiTrendChart
                     data={demoSnapshot?.hourlyTrend ?? []}
-                    trendSummary={demoSnapshot?.trendSummary ?? 'Smog peaks in early morning hours.'}
+                    trendSummary={
+                      demoSnapshot?.trendSummary ??
+                      'Smog peaks in early morning hours.'
+                    }
                   />
                 )}
               </div>
@@ -368,20 +305,17 @@ export function AirAwareDashboard({
           </div>
         </div>
 
-        {/* SECTION 3: WHAT SHOULD I DO RIGHT NOW? */}
         <WhatShouldIDoGrid
           aqi={overviewProps.aqi}
           aqiCategory={overviewProps.aqiCategory}
         />
 
-        {/* SECTION 4: ASK AIRAWARE (DIRECT INLINE AI INPUT) */}
         <InlineAskAi
           reading={verifiedContext}
           onAsk={handleAsk}
           isLive={isLive}
         />
 
-        {/* SECTION 5: SUPPORTING DATA (POLLUTANTS + MAP EXPANSION) */}
         <section aria-labelledby="pollutant-data-heading" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e2ebe4] pt-5">
             <div>
@@ -392,13 +326,15 @@ export function AirAwareDashboard({
                 Tracked Pollutant Breakdown
               </h2>
               <p className="text-[12px] text-[#5e7068]">
-                Real-time concentrations converted to Indian CPCB NAQI sub-indices
+                Real-time concentrations converted to Indicative CPCB NAQI
+                sub-indices
               </p>
             </div>
 
             {isLive && (
               <button
                 type="button"
+                aria-expanded={showMap}
                 onClick={() => setShowMap((prev) => !prev)}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#d6e3da] bg-white px-3 py-1.5 text-[12px] font-semibold text-[#205d49] hover:bg-[#edf5f0]"
               >
@@ -421,7 +357,6 @@ export function AirAwareDashboard({
             }
           />
 
-          {/* Optional Collapsible Station Map */}
           {isLive && showMap && (
             <div className="mt-4">
               <PollutionMapCard
@@ -438,7 +373,6 @@ export function AirAwareDashboard({
         </section>
       </main>
 
-      {/* MINIMAL FOOTER */}
       <footer className="mt-12 border-t border-[#e3ece6] bg-white py-6 text-center text-[12px] text-[#71827a]">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex items-center gap-2">
@@ -447,7 +381,8 @@ export function AirAwareDashboard({
             <span>Environmental AI Assistant for Winter Smog</span>
           </div>
           <span>
-            Data: Open-Meteo CAMS &amp; OpenAQ · Index: Indicative CPCB NAQI · Map: OpenStreetMap
+            Data: Open-Meteo CAMS &amp; OpenAQ · Index: Indicative CPCB NAQI ·
+            Map: OpenStreetMap
           </span>
         </div>
       </footer>

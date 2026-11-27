@@ -69,6 +69,7 @@ export function InlineAskAi({ reading, onAsk, isLive }: InlineAskAiProps) {
   return (
     <section
       aria-labelledby="ask-airaware-heading"
+      aria-busy={loading}
       className="rounded-2xl border border-[#d8e5dd] bg-white p-5 shadow-xs sm:p-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -138,14 +139,18 @@ export function InlineAskAi({ reading, onAsk, isLive }: InlineAskAiProps) {
         ))}
       </div>
 
-      {error && (
-        <div className="mt-4 rounded-xl border border-[#efc8c4] bg-[#fdf3f2] p-3 text-[12.5px] text-[#8d3027]">
-          {error}
-        </div>
-      )}
+      <div aria-live="polite">
+        {error && (
+          <div
+            role="alert"
+            className="mt-4 rounded-xl border border-[#efc8c4] bg-[#fdf3f2] p-3 text-[12.5px] text-[#8d3027]"
+          >
+            {error}
+          </div>
+        )}
 
-      {/* Answer result */}
-      {result && (
+        {/* Answer result */}
+        {result && (
         <div className="mt-5 rounded-xl border border-[#cfe2d6] bg-[#f7faf8] p-4 text-[#1d302e]">
           <div className="flex items-center justify-between text-[11px] text-[#63766e]">
             <span className="font-semibold text-[#205d49]">
@@ -196,6 +201,7 @@ export function InlineAskAi({ reading, onAsk, isLive }: InlineAskAiProps) {
           )}
         </div>
       )}
+      </div>
     </section>
   );
 }
